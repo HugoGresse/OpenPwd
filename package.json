@@ -26,7 +26,7 @@
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
 		"@supabase/ssr": "^0.12.7",
-		"@supabase/supabase-js": "^2.119.2",
+		"@supabase/supabase-js": "^2.120.0",
 		"@sveltejs/adapter-node": "^6.0.2",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
