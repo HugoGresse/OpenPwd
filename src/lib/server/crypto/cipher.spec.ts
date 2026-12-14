@@ -46,18 +46,36 @@ describe('Google KMS cipher', () => {
 		expect(new TextDecoder().decode(await cipher.decrypt('abc', 'aad'))).toBe('secret');
 	});
 
-	it.each<[number, Parameters<typeof classifyKmsFailure>[1], string]>([
-		[401, {}, 'reauth_required'],
+	it.each<[number, Parameters<typeof classifyKmsFailure>[1], 'encrypt' | 'decrypt', string]>([
+		[401, {}, 'decrypt', 'reauth_required'],
 		[
 			403,
 			{ error: { details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } },
+			'decrypt',
 			'reauth_required'
 		],
-		[403, { error: { status: 'PERMISSION_DENIED' } }, 'forbidden'],
-		[400, {}, 'corrupt'],
-		[503, {}, 'unavailable']
-	])('maps HTTP %i to a failure reason', (status, body, expected) => {
-		expect(classifyKmsFailure(status, body)).toBe(expected);
+		[403, { error: { status: 'PERMISSION_DENIED' } }, 'decrypt', 'forbidden'],
+		[403, { error: { details: [{ reason: 'BILLING_DISABLED' }] } }, 'encrypt', 'key_unusable'],
+		[404, { error: { status: 'NOT_FOUND' } }, 'encrypt', 'key_unusable'],
+		[400, { error: { status: 'FAILED_PRECONDITION' } }, 'encrypt', 'key_unusable'],
+		[400, { error: { status: 'INVALID_ARGUMENT' } }, 'encrypt', 'rejected'],
+		[400, { error: { status: 'INVALID_ARGUMENT' } }, 'decrypt', 'corrupt'],
+		[503, {}, 'decrypt', 'unavailable']
+	])('maps HTTP %i %o on %s to %s', (status, body, operation, expected) => {
+		expect(classifyKmsFailure(status, body, operation)).toBe(expected);
+	});
+
+	it("keeps Google's explanation in the error, for the server log", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(() =>
+			Promise.resolve(
+				jsonResponse(400, { error: { status: 'FAILED_PRECONDITION', message: 'no billing' } })
+			)
+		);
+		const cipher = createGoogleKmsCipher({ fetch, keyName: KEY_NAME, accessToken: 't' });
+
+		await expect(cipher.encrypt(text('x'), 'aad')).rejects.toThrow(
+			'KMS encrypt refused: HTTP 400 | FAILED_PRECONDITION | no billing'
+		);
 	});
 
 	it('never sends a request for a key name that is not a crypto key resource', async () => {

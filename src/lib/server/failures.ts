@@ -37,6 +37,17 @@ const CIPHER_FAILURES: Record<CipherError['reason'], Failure> = {
 		code: 'kms_forbidden',
 		message: 'Google refused access to the encryption key. Ask an admin to add you to its group.'
 	},
+	key_unusable: {
+		status: 503,
+		code: 'key_unusable',
+		message:
+			'The encryption key is missing or switched off. Ask an admin to check it in Google Cloud KMS.'
+	},
+	rejected: {
+		status: 500,
+		code: 'kms_rejected',
+		message: 'Google refused to encrypt this secret. It may be too long: 64 KB at most.'
+	},
 	corrupt: { status: 500, code: 'corrupt', message: 'This secret could not be decrypted.' },
 	unavailable: {
 		status: 503,

@@ -1,4 +1,5 @@
-export type CipherFailure = 'reauth_required' | 'forbidden' | 'corrupt' | 'unavailable';
+export type CipherFailure =
+	'reauth_required' | 'forbidden' | 'key_unusable' | 'rejected' | 'corrupt' | 'unavailable';
 
 export class CipherError extends Error {
 	readonly reason: CipherFailure;

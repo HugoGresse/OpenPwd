@@ -11,25 +11,55 @@ export interface GoogleKmsOptions {
 	accessToken: string;
 }
 
+type KmsOperation = 'encrypt' | 'decrypt';
+
 interface KmsErrorBody {
-	error?: { status?: string; details?: { reason?: string }[] };
+	error?: { status?: string; message?: string; details?: { reason?: string }[] };
 }
+
+/** The key cannot serve anyone: its project has no billing or has the API switched off. */
+const KEY_SETUP_REASONS = new Set(['BILLING_DISABLED', 'SERVICE_DISABLED']);
 
 export const isValidKeyName = (keyName: string): boolean => KEY_NAME_PATTERN.test(keyName);
 
-export function classifyKmsFailure(status: number, body: KmsErrorBody): CipherFailure {
-	const reasons = body.error?.details?.map((detail) => detail.reason) ?? [];
+const reasonsOf = (body: KmsErrorBody): string[] =>
+	(body.error?.details ?? []).flatMap((detail) => (detail.reason ? [detail.reason] : []));
+
+export function classifyKmsFailure(
+	status: number,
+	body: KmsErrorBody,
+	operation: KmsOperation
+): CipherFailure {
+	const reasons = reasonsOf(body);
 	if (status === 401 || reasons.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT')) {
 		return 'reauth_required';
 	}
+	if (
+		status === 404 ||
+		body.error?.status === 'FAILED_PRECONDITION' ||
+		reasons.some((reason) => KEY_SETUP_REASONS.has(reason))
+	) {
+		return 'key_unusable';
+	}
 	if (status === 403) return 'forbidden';
-	if (status === 400) return 'corrupt';
+	if (status === 400) return operation === 'decrypt' ? 'corrupt' : 'rejected';
 	return 'unavailable';
 }
 
+/** Google's own wording, for the server log only: it names the key, never the secret. */
+const describeKmsFailure = (status: number, body: KmsErrorBody): string =>
+	[
+		`HTTP ${status}`,
+		body.error?.status,
+		reasonsOf(body).join(','),
+		body.error?.message?.slice(0, 300)
+	]
+		.filter(Boolean)
+		.join(' | ');
+
 async function callKms(
 	options: GoogleKmsOptions,
-	operation: 'encrypt' | 'decrypt',
+	operation: KmsOperation,
 	payload: Record<string, string>
 ): Promise<Record<string, unknown>> {
 	if (!isValidKeyName(options.keyName)) {
@@ -53,8 +83,11 @@ async function callKms(
 
 	const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
 	if (!response.ok) {
-		const reason = classifyKmsFailure(response.status, body);
-		throw new CipherError(reason, `KMS ${operation} refused with HTTP ${response.status}`);
+		const reason = classifyKmsFailure(response.status, body, operation);
+		throw new CipherError(
+			reason,
+			`KMS ${operation} refused: ${describeKmsFailure(response.status, body)}`
+		);
 	}
 	return body;
 }
