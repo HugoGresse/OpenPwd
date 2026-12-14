@@ -1,15 +1,33 @@
+import { isParsableUrl } from './url';
+
 export const MAX_IMPORT_ROWS = 200;
 
 const DELIMITERS = ['\t', ';', ','] as const;
 type Delimiter = (typeof DELIMITERS)[number];
 
 const CORE_COLUMNS = ['title', 'url', 'username', 'password', 'note'] as const;
-type CoreColumn = (typeof CORE_COLUMNS)[number];
+export type CoreColumn = (typeof CORE_COLUMNS)[number];
 
 const HEADER_ALIASES: Record<CoreColumn, readonly string[]> = {
 	title: ['title', 'name', 'service', 'titre', 'nom'],
 	url: ['url', 'website', 'site', 'link', 'address', 'site web', 'lien', 'adresse'],
-	username: ['username', 'user', 'login', 'email', 'e-mail', 'identifiant', 'utilisateur'],
+	username: [
+		'username',
+		'user',
+		'login',
+		'email',
+		'e-mail',
+		'mail',
+		'account',
+		'identifiant',
+		'utilisateur',
+		"nom d'utilisateur",
+		'adresse mail',
+		'adresse e-mail',
+		'adresse email',
+		'courriel',
+		'compte'
+	],
 	password: ['password', 'pass', 'pwd', 'mot de passe', 'mdp'],
 	note: ['note', 'notes', 'comment', 'comments', 'remarque', 'commentaire']
 };
@@ -93,17 +111,19 @@ export function detectDelimiter(text: string): Delimiter {
 	return DELIMITERS.find((delimiter) => firstLine.includes(delimiter)) ?? ',';
 }
 
-const normalise = (header: string): string => header.trim().toLowerCase();
+/** Documents typed in French carry curly apostrophes and non-breaking spaces. */
+const normalise = (header: string): string =>
+	header.trim().toLowerCase().replaceAll('’', "'").replace(/\s+/g, ' ');
 
-const coreColumnOf = (header: string): CoreColumn | undefined =>
+export const coreColumnOf = (header: string): CoreColumn | undefined =>
 	CORE_COLUMNS.find((column) => HEADER_ALIASES[column].includes(normalise(header)));
 
-function normaliseUrl(raw: string): { url: string; problem?: string } {
+export function normaliseUrl(raw: string): { url: string; problem?: string } {
 	const value = raw.trim();
 	if (value === '') return { url: '' };
 	const candidate = /^https?:\/\//i.test(value) ? value : `https://${value}`;
 	const looksLikeHost = !/\s/.test(value) && value.includes('.');
-	if (!looksLikeHost || !URL.canParse(candidate)) {
+	if (!looksLikeHost || !isParsableUrl(candidate)) {
 		return { url: value, problem: 'The website is not a valid address' };
 	}
 	return { url: candidate };

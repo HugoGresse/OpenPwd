@@ -19,6 +19,12 @@ const DATABASE_FAILURES: Record<string, Failure> = {
 		code: 'version_conflict',
 		message: 'Someone else changed this entry. Reload and try again.'
 	},
+	invalid_webhook: {
+		status: 400,
+		code: 'invalid_webhook',
+		message:
+			'Paste a Slack incoming webhook address. It starts with https://hooks.slack.com/services/'
+	},
 	last_owner: {
 		status: 409,
 		code: 'last_owner',

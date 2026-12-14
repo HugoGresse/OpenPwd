@@ -1,3 +1,5 @@
+import { isParsableUrl } from './url';
+
 const dateFormat = new Intl.DateTimeFormat('en-GB', {
 	dateStyle: 'medium',
 	timeStyle: 'short',
@@ -8,7 +10,7 @@ export const formatDate = (value: string | null | undefined): string =>
 	value ? `${dateFormat.format(new Date(value))} UTC` : '—';
 
 export function safeExternalUrl(value: string | null | undefined): string | undefined {
-	if (!value || !URL.canParse(value)) return undefined;
+	if (!value || !isParsableUrl(value)) return undefined;
 	const { protocol } = new URL(value);
 	return protocol === 'https:' || protocol === 'http:' ? value : undefined;
 }

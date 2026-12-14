@@ -154,10 +154,20 @@ application version: add first, remove in a later release.
 
 ## Importing existing passwords
 
-Each organization has an **Import** page: paste a table copied from a document or spreadsheet
-(or CSV text), check the preview, import. Columns in order are title, website, username,
-password, note; with a header row the order is free and any other column becomes a secret
-field. Nothing is written unless every row is valid.
+Each organization has an **Import** page with two ways in:
+
+- **A table**: paste a table copied from a document or spreadsheet (or CSV text), check the
+  preview, import. Columns in order are title, website, username, password, note; with a
+  header row the order is free and any other column becomes a secret field.
+- **Free text**: paste notes as they are, one password per paragraph or per line. Labelled
+  lines (`login: …`, `mot de passe : …`) are read as such and the rest is guessed from what it
+  looks like, then every entry is shown in an editable form to correct before importing. A
+  password that had to be picked among unlabelled words must be confirmed one by one. The
+  guessing runs in the browser: the pasted text itself is never sent, only the reviewed
+  entries.
+
+Nothing is written unless every entry is valid. An import sent twice (a timeout, a lost
+connection) saves each entry once.
 
 After importing, delete the source document including its version history, and change the
 passwords it contained: everyone who could open the document still knows them.
@@ -170,12 +180,41 @@ passwords it contained: everyone who could open the document still knows them.
 | admin  | read, write | add, remove, change roles | read      |
 | owner  | read, write | same, and manage owners   | read      |
 
+An owner can open an organization to **everyone who signs in** (at creation, or later in
+Settings): accounts that exist are added at once, new ones at their first sign-in, all as
+members. Keep it for passwords the whole Workspace may see. Switching it off keeps the members
+it brought in; someone removed from the organization is not brought back by switching it on
+again, only by adding them on the Members page. Joining is recorded in the audit log, and
+opening a password still requires being in the Google group of the key. Any member can create
+such an organization, so the list shows who created each one.
+
 An organization can point at its own KMS key (`organizations.kms_key_name`, set in SQL); by
 default all organizations share `KMS_KEY_NAME`, and separation between them is enforced by the
 database. Each entry records the key that encrypted it and keeps it when edited, so changing
 either setting only applies to entries created afterwards. The exception is an entry written
 on the default key before this was recorded: it follows `KMS_KEY_NAME` until its next edit.
 Never delete a key that still has entries.
+
+### Slack notifications
+
+In Settings, an owner can paste a Slack incoming webhook address and choose what is announced.
+The message names the member, the entry and the field, never the secret.
+
+- **Every time a secret is opened** (copied, revealed or edited): the database sends the
+  message (`pg_net`) from a trigger on the audit row, so a member cannot read a secret without
+  it, whatever they call.
+- **Only when the Copy button is used**: quieter, and not a control. A reveal returns the same
+  secret, so a member who wants no message reveals and copies by hand.
+
+The message is queued when the reveal commits and posted a moment later; if Slack is
+unreachable the reveal still succeeds and the audit log remains the record. Settings shows
+what Slack answered to the last message, and the test button waits for that answer: an
+address that is mistyped, revoked or whose channel was archived shows up there, not in Slack.
+
+The webhook address is stored where no API role can read it and is never shown again. One
+limit: `pg_net` holds it in its own queue table for the instant between commit and sending,
+and Supabase grants that table to every database role. It stays out of reach only because
+the `net` schema is not exposed by the API: never add it to the exposed schemas.
 
 ### Removing someone
 

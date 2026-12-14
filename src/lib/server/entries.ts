@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { ENTRY_LIMITS } from '../entry-limits';
 import type { SecretCipher } from './crypto/cipher';
 import {
 	buildAad,
@@ -23,19 +24,22 @@ export interface EntryServices {
 const text = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
 
 export const entryInputSchema = v.object({
-	title: v.pipe(text(120), v.minLength(1, 'A title is required.')),
-	url: v.union([v.literal(''), v.pipe(text(2048), v.url('The URL is not valid.'))]),
-	username: text(320),
-	password: v.pipe(v.string(), v.maxLength(1000)),
-	note: v.pipe(v.string(), v.maxLength(10_000)),
+	title: v.pipe(text(ENTRY_LIMITS.title), v.minLength(1, 'A title is required.')),
+	url: v.union([v.literal(''), v.pipe(text(ENTRY_LIMITS.url), v.url('The URL is not valid.'))]),
+	username: text(ENTRY_LIMITS.username),
+	password: v.pipe(v.string(), v.maxLength(ENTRY_LIMITS.password)),
+	note: v.pipe(v.string(), v.maxLength(ENTRY_LIMITS.note)),
 	fields: v.pipe(
 		v.array(
 			v.object({
-				label: v.pipe(text(60), v.minLength(1, 'Every secret field needs a name.')),
-				value: v.pipe(v.string(), v.maxLength(4000))
+				label: v.pipe(
+					text(ENTRY_LIMITS.fieldLabel),
+					v.minLength(1, 'Every secret field needs a name.')
+				),
+				value: v.pipe(v.string(), v.maxLength(ENTRY_LIMITS.fieldValue))
 			})
 		),
-		v.maxLength(30)
+		v.maxLength(ENTRY_LIMITS.fields)
 	)
 });
 
@@ -73,12 +77,16 @@ async function organizationKeyName(supabase: AppSupabaseClient, orgId: string) {
 	return data.kms_key_name;
 }
 
+/**
+ * `entryId` lets a caller that may repeat itself (an import retried after a timeout) name the
+ * entry in advance: the database refuses an id it has already seen.
+ */
 export async function createEntry(
 	services: EntryServices,
 	orgId: string,
-	input: EntryInput
+	input: EntryInput,
+	entryId: string = crypto.randomUUID()
 ): Promise<string> {
-	const entryId = crypto.randomUUID();
 	const blob = toBlob(input);
 	const cipher = await services.cipherFor(await organizationKeyName(services.supabase, orgId));
 	const ciphertext = await cipher.encrypt(serializeBlob(blob), buildAad(entryId, 1));
@@ -96,6 +104,21 @@ export async function createEntry(
 	});
 	if (error) throw error;
 	return entryId;
+}
+
+export async function entryExists(
+	supabase: AppSupabaseClient,
+	orgId: string,
+	entryId: string
+): Promise<boolean> {
+	const { data, error } = await supabase
+		.from('entries')
+		.select('id')
+		.eq('id', entryId)
+		.eq('org_id', orgId)
+		.maybeSingle();
+	if (error) throw error;
+	return data !== null;
 }
 
 type SecretAccess = 'secret.view' | 'secret.copy' | 'secret.edit';

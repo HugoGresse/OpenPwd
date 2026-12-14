@@ -203,6 +203,22 @@ select {
 	font: inherit;
 }
 
+label.check {
+	flex-direction: row;
+	align-items: flex-start;
+	gap: 12px;
+	color: var(--navy);
+}
+
+input[type='checkbox'] {
+	flex: none;
+	width: 20px;
+	min-height: 20px;
+	margin: 2px 0 0;
+	padding: 0;
+	accent-color: var(--purple);
+}
+
 input:hover,
 textarea:hover,
 select:hover {
