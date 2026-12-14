@@ -4,7 +4,7 @@ const DELIMITERS = ['\t', ';', ','] as const;
 type Delimiter = (typeof DELIMITERS)[number];
 
 const CORE_COLUMNS = ['title', 'url', 'username', 'password', 'note'] as const;
-type CoreColumn = (typeof CORE_COLUMNS)[number];
+export type CoreColumn = (typeof CORE_COLUMNS)[number];
 
 const HEADER_ALIASES: Record<CoreColumn, readonly string[]> = {
 	title: ['title', 'name', 'service', 'titre', 'nom'],
@@ -95,10 +95,10 @@ export function detectDelimiter(text: string): Delimiter {
 
 const normalise = (header: string): string => header.trim().toLowerCase();
 
-const coreColumnOf = (header: string): CoreColumn | undefined =>
+export const coreColumnOf = (header: string): CoreColumn | undefined =>
 	CORE_COLUMNS.find((column) => HEADER_ALIASES[column].includes(normalise(header)));
 
-function normaliseUrl(raw: string): { url: string; problem?: string } {
+export function normaliseUrl(raw: string): { url: string; problem?: string } {
 	const value = raw.trim();
 	if (value === '') return { url: '' };
 	const candidate = /^https?:\/\//i.test(value) ? value : `https://${value}`;

@@ -154,10 +154,18 @@ application version: add first, remove in a later release.
 
 ## Importing existing passwords
 
-Each organization has an **Import** page: paste a table copied from a document or spreadsheet
-(or CSV text), check the preview, import. Columns in order are title, website, username,
-password, note; with a header row the order is free and any other column becomes a secret
-field. Nothing is written unless every row is valid.
+Each organization has an **Import** page with two ways in:
+
+- **A table**: paste a table copied from a document or spreadsheet (or CSV text), check the
+  preview, import. Columns in order are title, website, username, password, note; with a
+  header row the order is free and any other column becomes a secret field.
+- **Free text**: paste notes as they are, one password per paragraph or per line. Labelled
+  lines (`login: …`, `mot de passe : …`) are read as such and the rest is guessed from what it
+  looks like, then every entry is shown in an editable form to correct before importing. The
+  guessing runs in the browser: the pasted text itself is never sent, only the reviewed
+  entries.
+
+Nothing is written unless every entry is valid.
 
 After importing, delete the source document including its version history, and change the
 passwords it contained: everyone who could open the document still knows them.
@@ -170,12 +178,30 @@ passwords it contained: everyone who could open the document still knows them.
 | admin  | read, write | add, remove, change roles | read      |
 | owner  | read, write | same, and manage owners   | read      |
 
+An owner can open an organization to **everyone who signs in** (at creation, or later in
+Settings): accounts that exist are added at once, new ones at their first sign-in, all as
+members. Keep it for passwords the whole Workspace may see. Switching it off keeps the members
+it brought in. Joining is recorded in the audit log, and opening a password still requires
+being in the Google group of the key.
+
 An organization can point at its own KMS key (`organizations.kms_key_name`, set in SQL); by
 default all organizations share `KMS_KEY_NAME`, and separation between them is enforced by the
 database. Each entry records the key that encrypted it and keeps it when edited, so changing
 either setting only applies to entries created afterwards. The exception is an entry written
 on the default key before this was recorded: it follows `KMS_KEY_NAME` until its next edit.
 Never delete a key that still has entries.
+
+### Slack notifications
+
+In Settings, an owner can paste a Slack incoming webhook address and choose to be told when a
+secret is copied, or also when one is revealed or opened for editing. The message names the
+member, the entry and the field, never the secret.
+
+The database sends it (`pg_net`), from a trigger on the audit row: a member calling the API
+directly cannot release a secret without the message, and the webhook address is stored where
+no API role can read it, so it never reaches the application server or a browser. The message
+is queued when the reveal commits and posted a moment later; if Slack is unreachable the
+reveal still succeeds and the audit log remains the record.
 
 ### Removing someone
 

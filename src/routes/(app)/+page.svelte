@@ -33,12 +33,22 @@
 	{#if form?.message}
 		<p class="alert" role="alert">{form.message}</p>
 	{/if}
-	<form method="POST" action="?/create" class="row" use:enhance>
-		<label class="grow">
+	<form method="POST" action="?/create" class="stack" use:enhance>
+		<label>
 			Name
 			<input name="name" required maxlength="80" placeholder="Treasury, Communication…" />
 		</label>
-		<button class="btn btn-primary end">Create</button>
+		<label class="check">
+			<input type="checkbox" name="autoJoin" />
+			<span>
+				Everyone at {data.allowedDomain} joins automatically
+				<span class="muted hint">
+					Accounts that already signed in are added now, the others at their first sign-in, all as
+					members. Leave it off for passwords only a few people should see.
+				</span>
+			</span>
+		</label>
+		<div><button class="btn btn-primary">Create</button></div>
 	</form>
 </section>
 
@@ -61,11 +71,7 @@
 		text-decoration: none;
 	}
 
-	.grow {
-		flex: 1 1 240px;
-	}
-
-	.end {
-		align-self: flex-end;
+	.hint {
+		display: block;
 	}
 </style>
