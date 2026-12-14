@@ -167,14 +167,14 @@ isOneToOne: false
                   ]
                 },"organizations": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"id": string,"kms_key_name": string | null,"name": string
+                    "auto_join": boolean,"created_at": string,"created_by": string | null,"id": string,"kms_key_name": string | null,"name": string,"slack_notify": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"kms_key_name"?: string | null,"name": string
+                    "auto_join"?: boolean,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kms_key_name"?: string | null,"name": string,"slack_notify"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"id"?: string,"kms_key_name"?: string | null,"name"?: string
+                    "auto_join"?: boolean,"created_at"?: string,"created_by"?: string | null,"id"?: string,"kms_key_name"?: string | null,"name"?: string,"slack_notify"?: string
                   }
                   Relationships: [
                     {
@@ -212,7 +212,7 @@ isOneToOne: false
 { Args: { "p_ciphertext": string,"p_entry_id": string,"p_field_labels": (string)[],"p_has_note": boolean,"p_key_name"?: string,"p_org_id": string,"p_title": string,"p_url": string,"p_username": string }; Returns: undefined
                            },
 "create_organization":
-{ Args: { "p_name": string }; Returns: string
+{ Args: { "p_auto_join"?: boolean,"p_name": string }; Returns: string
                            },
 "delete_entry":
 { Args: { "p_entry_id": string }; Returns: undefined
@@ -239,6 +239,15 @@ isOneToOne: false
                            },
 "set_member_role":
 { Args: { "p_org_id": string,"p_role": Database["public"]['Enums']["org_role"],"p_user_id": string }; Returns: undefined
+                           },
+"set_organization_auto_join":
+{ Args: { "p_enabled": boolean,"p_org_id": string }; Returns: undefined
+                           },
+"set_slack_notifications":
+{ Args: { "p_notify": string,"p_org_id": string,"p_url"?: string }; Returns: undefined
+                           },
+"test_slack_notifications":
+{ Args: { "p_org_id": string }; Returns: undefined
                            },
 "update_entry":
 { Args: { "p_ciphertext": string,"p_entry_id": string,"p_field_labels": (string)[],"p_has_note": boolean,"p_key_name"?: string,"p_secret_version": number,"p_title": string,"p_url": string,"p_username": string }; Returns: undefined
