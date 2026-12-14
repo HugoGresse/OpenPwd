@@ -24,6 +24,12 @@ const DATABASE_FAILURES: Record<string, Failure> = {
 		code: 'invalid_backup',
 		message: 'This file is not a valid OpenPwd backup.'
 	},
+	invalid_webhook: {
+		status: 400,
+		code: 'invalid_webhook',
+		message:
+			'Paste a Slack incoming webhook address. It starts with https://hooks.slack.com/services/'
+	},
 	last_owner: {
 		status: 409,
 		code: 'last_owner',

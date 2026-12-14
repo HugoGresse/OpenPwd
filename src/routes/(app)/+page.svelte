@@ -20,7 +20,14 @@
 					class="card org spread"
 					href={resolve('/(app)/orgs/[orgId]', { orgId: organization.id })}
 				>
-					<h2>{organization.name}</h2>
+					<div>
+						<h2>{organization.name}</h2>
+						<!-- Anyone may create an organization that everybody joins: say whose it is. -->
+						<span class="muted origin">
+							{organization.auto_join ? 'Open to everyone · ' : ''}created by
+							{organization.creator?.email ?? 'a former member'}
+						</span>
+					</div>
 					<span class="badge">{organization.role}</span>
 				</a>
 			</li>
@@ -33,12 +40,22 @@
 	{#if form?.message}
 		<p class="alert" role="alert">{form.message}</p>
 	{/if}
-	<form method="POST" action="?/create" class="row" use:enhance>
-		<label class="grow">
+	<form method="POST" action="?/create" class="stack" use:enhance>
+		<label>
 			Name
 			<input name="name" required maxlength="80" placeholder="Treasury, Communication…" />
 		</label>
-		<button class="btn btn-primary end">Create</button>
+		<label class="check">
+			<input type="checkbox" name="autoJoin" />
+			<span>
+				Everyone at {data.allowedDomain} joins automatically
+				<span class="muted hint">
+					Accounts that already signed in are added now, the others at their first sign-in, all as
+					members. Leave it off for passwords only a few people should see.
+				</span>
+			</span>
+		</label>
+		<div><button class="btn btn-primary">Create</button></div>
 	</form>
 </section>
 
@@ -61,11 +78,11 @@
 		text-decoration: none;
 	}
 
-	.grow {
-		flex: 1 1 240px;
+	.hint {
+		display: block;
 	}
 
-	.end {
-		align-self: flex-end;
+	.origin {
+		font-size: 14px;
 	}
 </style>

@@ -6,8 +6,11 @@ drop constraint audit_log_action_check,
 add constraint audit_log_action_check check (
     action in (
         'org.create',
+        'org.auto_join',
+        'org.slack',
         'org.export',
         'member.add',
+        'member.join',
         'member.role',
         'member.remove',
         'invite.add',
