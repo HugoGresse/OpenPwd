@@ -13,30 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  version:
-    runs-on: ubuntu-24.04
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-    steps:
-      - name: derive the version from the tag
-        id: version
-        env:
-          TAG: ${{ github.ref_name }}
-        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-
-  build:
-    needs: version
-    permissions:
-      contents: read
-      packages: write
-      security-events: write
-    uses: ./.github/workflows/build.yaml
-    with:
-      push: true
-      version: ${{ needs.version.outputs.version }}
-
   release:
-    needs: build
     runs-on: ubuntu-24.04
     permissions:
       contents: write

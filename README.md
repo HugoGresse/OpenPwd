@@ -56,7 +56,7 @@ and enables a dev sign-in form; both are refused unless Supabase runs on localho
 | `bun run test`      | Unit tests (crypto, formatting, audit wording)    |
 | `bun run test:db`   | pgTAP tests of access rules and the audit log     |
 | `bun run check`     | Type checks                                       |
-| `pre-commit run -a` | Every linter: SQL, Dockerfile, workflows, code    |
+| `pre-commit run -a` | Every linter: SQL, workflows, code                |
 | `bun run db:types`  | Regenerates `database.types.ts` after a migration |
 
 ## Production setup
@@ -108,38 +108,48 @@ backups. Session time-boxing in the dashboard is a paid feature; OpenPwd enforce
 limit in the database, adjustable with the `max_session_minutes` setting (same table as the
 allowed domain).
 
-### 3. Deploy on Coolify
+### 3. Deploy on Vercel
 
-- **Build pack**: Dockerfile.
-- **Ports Exposes**: `3000`.
-- **Persistent Storage**: none. The container is stateless; all data lives in Supabase.
-- **Health check**: defined in the image (`/healthz`, which queries the database). Leave
-  Coolify's own health check off.
-- **Environment variables**:
+Import the repository as a Vercel project. The framework preset is detected (SvelteKit), and
+the application runs as one Node.js function with no state: all data lives in Supabase.
 
-| Variable                   | Value                                                                       |
-| -------------------------- | --------------------------------------------------------------------------- |
-| `ORIGIN`                   | `https://<app-domain>`                                                      |
-| `ADDRESS_HEADER`           | `x-forwarded-for` (with `XFF_DEPTH=1`), so the audit log records client IPs |
-| `SUPABASE_URL`             | `https://<project>.supabase.co`                                             |
-| `SUPABASE_PUBLISHABLE_KEY` | The publishable key. Never the secret key.                                  |
-| `ALLOWED_GOOGLE_DOMAIN`    | The Workspace domain                                                        |
-| `KMS_MODE`                 | `google`                                                                    |
-| `KMS_KEY_NAME`             | `projects/<p>/locations/europe-west1/keyRings/openpwd/cryptoKeys/vault`     |
+- **Function region** (Settings → Functions): the one closest to the Supabase project. Every
+  request makes several database calls, and the default region is in the United States.
+- **Domain** (Settings → Domains): `<app-domain>`, the one declared in Supabase.
+- **Preview deployments**: every pull request gets a public URL that talks to the production
+  database. Nobody can sign in there, because Supabase refuses the redirect, but protect them
+  with Deployment Protection or turn them off.
+- **Environment variables**, for the Production environment. None of them is a secret:
 
+| Variable                   | Value                                                                   |
+| -------------------------- | ----------------------------------------------------------------------- |
+| `SUPABASE_URL`             | `https://<project>.supabase.co`                                         |
+| `SUPABASE_PUBLISHABLE_KEY` | The publishable key. Never the secret key.                              |
+| `ALLOWED_GOOGLE_DOMAIN`    | The Workspace domain                                                    |
+| `KMS_MODE`                 | `google`                                                                |
+| `KMS_KEY_NAME`             | `projects/<p>/locations/europe-west1/keyRings/openpwd/cryptoKeys/vault` |
+
+- **Health**: `/healthz` answers 200 only when the database does. Point an uptime monitor at
+  it.
+- **Rate limiting**: add a Vercel Firewall rate-limit rule on the whole site. A request with a
+  forged but well-formed session cookie costs one call to Supabase Auth before it is refused.
 - **Backups**: the database is the only state. Use Supabase backups (paid plans) or a
   scheduled encrypted `pg_dump`. A dump holds ciphertext only; it is useless without KMS, and
   the KMS key is useless without the dump, so never delete the key.
 
+The host is part of what you trust: decrypted secrets pass through the function's memory each
+time a member opens one (see "A compromised application server" above).
+
 ### Continuous deployment
 
-A push to `main` deploys the application through Coolify Auto Deploy. Database migrations are
-applied by the Supabase GitHub integration (Project settings → Integrations → GitHub, deploy to
-production on `main`). Both run on the same push, in no guaranteed order, so a migration must
-stay compatible with the previous application version: add first, remove in a later release.
+A push to `main` deploys the application through Vercel's GitHub integration. Database
+migrations are applied by the Supabase GitHub integration (Project settings → Integrations →
+GitHub, deploy to production on `main`). Both run on the same push, in no guaranteed order, so
+a migration must stay compatible with the previous application version: add first, remove in
+a later release.
 
-GitHub Actions only checks: `quality` (linters, unit and database tests, build), `build`
-(image build and Trivy scan), `security` (weekly dependency and secret scan).
+GitHub Actions only checks: `quality` (linters, unit and database tests, build) and `security`
+(dependency and secret scan, on every push and weekly).
 
 ## Importing existing passwords
 

@@ -3,21 +3,12 @@ repos:
     rev: 4.2.2
     hooks:
       - id: sqlfluff-lint
-  - repo: https://github.com/hadolint/hadolint
-    rev: v2.15.1
-    hooks:
-      - id: hadolint
   - repo: https://github.com/rhysd/actionlint
     rev: v1.7.12
     hooks:
       - id: actionlint
   - repo: local
     hooks:
-      - id: trivy-config
-        name: trivy config
-        entry: trivy config --exit-code 1 --quiet
-        language: system
-        files: (^|/)Dockerfile$
       - id: prettier
         name: prettier
         entry: bunx prettier --check --ignore-unknown

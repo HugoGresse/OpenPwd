@@ -16,8 +16,6 @@ permissions:
 env:
   # Must match the Bun that wrote bun.lock: an older Bun cannot read a newer lockfile.
   BUN_VERSION: 1.4.5
-  HADOLINT_VERSION: v2.15.1
-  HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
   # Placeholders so that the build and type checks can validate the declared environment.
   SUPABASE_URL: http://127.0.0.1:54321
   SUPABASE_PUBLISHABLE_KEY: ci-placeholder
@@ -36,15 +34,6 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
       - name: set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-      - name: set up Trivy
-        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567 # v0.3.1
-      - name: install hadolint
-        run: |
-          curl --fail --silent --show-error --location --output hadolint \
-            "https://github.com/hadolint/hadolint/releases/download/${HADOLINT_VERSION}/hadolint-linux-x86_64"
-          echo "${HADOLINT_SHA256}  hadolint" | sha256sum --check
-          sudo install hadolint /usr/local/bin/hadolint
-          rm hadolint
       - name: install dependencies
         run: bun install --frozen-lockfile
       - name: run pre-commit on every file
