@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(24);
+select plan(34);
 
 insert into private.instance_settings (key, value)
 values
@@ -176,6 +176,30 @@ select is(
     'switching the option off keeps the members it brought in'
 );
 
+select public.remove_member((select closed_org from ctx), '00000000-0000-0000-0000-0000000000b1');
+select public.set_organization_auto_join((select closed_org from ctx), true);
+
+select pg_temp.act_as_admin();
+
+select is(
+    pg_temp.role_in('Closed', 'bob@example.org'),
+    null,
+    'someone removed from the organization is not brought back when the option is switched on again'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
+select public.add_member((select closed_org from ctx), 'bob@example.org', 'member');
+select public.set_organization_auto_join((select closed_org from ctx), false);
+
+select pg_temp.act_as_admin();
+
+select is(
+    (select count(*)::integer from private.auto_join_exclusions),
+    0,
+    'adding the person by hand lifts the exclusion'
+);
+
 select pg_temp.act_as_admin();
 
 insert into auth.users (id, email, aud, role)
@@ -217,12 +241,25 @@ select throws_ok(
     'notifications cannot be switched on without an address'
 );
 
+select throws_ok(
+    $$select public.set_slack_notifications((select open_org from ctx), null, pg_temp.test_webhook())$$,
+    '22023',
+    'invalid_action',
+    'a missing choice of what to notify is refused by name'
+);
+
 select lives_ok(
     $$select public.set_slack_notifications(
         (select open_org from ctx), 'copy',
         pg_temp.test_webhook()
     )$$,
     'an owner can point notifications at a Slack channel'
+);
+
+select is(
+    (select delivery.status from public.slack_delivery((select open_org from ctx)) as delivery),
+    'none',
+    'no delivery is reported before the first message'
 );
 
 select throws_ok(
@@ -276,8 +313,87 @@ select is(
 
 select is(
     (select min(message) from pg_temp.queued_messages() as message),
-    ':key: *bob@example.org* copied *password* of “&lt;!channel&gt; &amp; co” in Everyone',
+    '🔑 bob@example.org copied password of “&lt;!channel&gt; &amp; co” in Everyone',
     'the message names who, what and where, and cannot mention a channel through a title'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
+select is(
+    (select delivery.status from public.slack_delivery((select open_org from ctx)) as delivery),
+    'pending',
+    'a queued message is pending until Slack has answered'
+);
+
+select pg_temp.act_as_admin();
+
+insert into net._http_response (id, status_code, content, timed_out)
+select
+    webhooks.last_request_id as id,
+    404 as status_code,
+    'no_team' as content,
+    false as timed_out
+from private.slack_webhooks as webhooks;
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
+select is(
+    (
+        select delivery.status || ': ' || delivery.detail
+        from public.slack_delivery((select open_org from ctx)) as delivery
+    ),
+    'failed: Slack answered 404 (no_team)',
+    'the owner learns that Slack refused the message, and why'
+);
+
+select pg_temp.act_as_admin();
+
+update net._http_response set status_code = 200, content = 'ok'
+where id in (select webhooks.last_request_id from private.slack_webhooks as webhooks);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
+select is(
+    (select delivery.status from public.slack_delivery((select open_org from ctx)) as delivery),
+    'delivered',
+    'an accepted message is reported as delivered'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1');
+
+select throws_ok(
+    $$select * from public.slack_delivery((select open_org from ctx))$$,
+    '42501',
+    null,
+    'a member cannot read what Slack answered'
+);
+
+select ciphertext
+from public.reveal_entry(
+    '00000000-0000-0000-0000-0000000000d1',
+    'secret.copy',
+    E'password\n🔑 boss@example.org copied *password*'
+);
+
+select pg_temp.act_as_admin();
+
+select is(
+    (
+        select count(*)::integer from pg_temp.queued_messages() as message
+        where message ~ '[\n\r]'
+    ),
+    0,
+    'a field name sent with a line break cannot draw a second, forged line in the channel'
+);
+
+select is(
+    (
+        select bool_and(convert_from(queue.body, 'utf8')::jsonb -> 'mrkdwn' = 'false'::jsonb)
+        from net.http_request_queue as queue
+        where queue.url = pg_temp.test_webhook()
+    ),
+    true,
+    'every message asks Slack to show its text as written, without markup'
 );
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
@@ -291,7 +407,7 @@ select pg_temp.act_as_admin();
 
 select is(
     (select count(*)::integer from pg_temp.queued_messages()),
-    2,
+    3,
     'revealing is notified too once the owner asks for it, with the address kept'
 );
 
@@ -318,7 +434,7 @@ select pg_temp.act_as_admin();
 
 select is(
     (select count(*)::integer from pg_temp.queued_messages()),
-    3,
+    4,
     'nothing is queued once notifications are off'
 );
 
@@ -328,7 +444,7 @@ select is(
         from public.audit_log
         where action = 'secret.copy' and entry_id = '00000000-0000-0000-0000-0000000000d1'
     ),
-    2,
+    3,
     'the audit log keeps every copy, notified or not'
 );
 

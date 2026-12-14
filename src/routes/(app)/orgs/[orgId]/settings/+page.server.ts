@@ -2,7 +2,29 @@ import { error, fail } from '@sveltejs/kit';
 import * as v from 'valibot';
 import { failWith, firstIssue } from '#lib/server/forms.ts';
 import { settings } from '#lib/server/settings.ts';
+import type { AppSupabaseClient } from '#lib/server/supabase.ts';
 import type { Actions, PageServerLoad } from './$types';
+
+const DELIVERY_CHECKS = 4;
+const DELIVERY_CHECK_MS = 1000;
+
+/** What Slack answered to the organization's last message: queueing one proves nothing. */
+async function slackDelivery(supabase: AppSupabaseClient, orgId: string) {
+	const { data, error: failure } = await supabase
+		.rpc('slack_delivery', { p_org_id: orgId })
+		.maybeSingle();
+	if (failure) throw failure;
+	return data ?? undefined;
+}
+
+async function awaitDelivery(supabase: AppSupabaseClient, orgId: string) {
+	for (let attempt = 0; attempt < DELIVERY_CHECKS; attempt += 1) {
+		await new Promise((resolve) => setTimeout(resolve, DELIVERY_CHECK_MS));
+		const delivery = await slackDelivery(supabase, orgId);
+		if (delivery?.status !== 'pending') return delivery;
+	}
+	return undefined;
+}
 
 const slackSchema = v.object({
 	notify: v.picklist(['off', 'copy', 'reveal'], 'Pick when to notify.'),
@@ -23,7 +45,9 @@ export const load: PageServerLoad = async ({ locals, params, parent }) => {
 	return {
 		allowedDomain: settings.allowedGoogleDomain,
 		autoJoin: data.auto_join,
-		slackNotify: data.slack_notify
+		slackNotify: data.slack_notify,
+		slackDelivery:
+			data.slack_notify === 'off' ? undefined : await slackDelivery(locals.supabase, params.orgId)
 	};
 };
 
@@ -68,6 +92,17 @@ export const actions: Actions = {
 		});
 		if (failure) return failWith(failure, 'test_slack_notifications failed');
 
-		return { notice: 'Test message sent. It should appear in the channel within a few seconds.' };
+		const delivery = await awaitDelivery(locals.supabase, params.orgId);
+		if (delivery?.status === 'delivered') {
+			return { notice: 'Slack accepted the test message: it is in the channel.' };
+		}
+		if (delivery?.status === 'failed') {
+			return fail(502, {
+				message: `The test message did not go through. ${delivery.detail ?? 'Slack did not accept it'}. Check the address.`
+			});
+		}
+		return {
+			notice: 'The test message is on its way. Reload this page in a moment to see the result.'
+		};
 	}
 };

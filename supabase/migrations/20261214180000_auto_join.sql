@@ -44,7 +44,63 @@ begin
 end;
 $$;
 
--- Callers hold lock_auto_join() and the organization lock.
+-- Someone removed from an organization, or who left it, stays out: enrolling everyone again
+-- must not hand access back behind the back of whoever removed them. Adding the person by hand
+-- on the Members page lifts it.
+create table private.auto_join_exclusions (
+    org_id uuid not null references public.organizations (id) on delete cascade,
+    user_id uuid not null references public.profiles (id) on delete cascade,
+    created_at timestamptz not null default now(),
+    primary key (org_id, user_id)
+);
+
+alter table private.auto_join_exclusions enable row level security;
+
+create function private.track_auto_join_exclusion()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if tg_op = 'INSERT' then
+        delete from private.auto_join_exclusions
+        where org_id = new.org_id and user_id = new.user_id;
+        return new;
+    end if;
+
+    -- Nothing to remember when the organization itself is being deleted.
+    insert into private.auto_join_exclusions (org_id, user_id)
+    select
+        old.org_id,
+        old.user_id
+    where
+        exists (select 1 from public.organizations where id = old.org_id)
+        and exists (select 1 from public.profiles where id = old.user_id)
+    on conflict (org_id, user_id) do nothing;
+    return old;
+end;
+$$;
+
+create trigger organization_members_track_exclusion
+after insert or delete on public.organization_members
+for each row execute function private.track_auto_join_exclusion();
+
+-- Every profile, in a fixed order, before any organization: the membership rows inserted next
+-- take the same locks through their foreign key, and deleting an account locks its profile
+-- first and the organizations it created second. The opposite order would deadlock with it.
+create function private.lock_profiles()
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    perform 1 from public.profiles order by id for key share;
+end;
+$$;
+
+-- Callers hold lock_auto_join(), lock_profiles() and the organization lock, in that order.
 create function private.enrol_everyone(p_org_id uuid)
 returns void
 language plpgsql
@@ -60,6 +116,12 @@ begin
             'member',
             auth.uid()
         from public.profiles as profiles
+        where
+            not exists (
+                select 1
+                from private.auto_join_exclusions as excluded
+                where excluded.org_id = p_org_id and excluded.user_id = profiles.id
+            )
         on conflict (org_id, user_id) do nothing
         returning user_id
     )
@@ -93,6 +155,7 @@ begin
 
     if p_auto_join then
         perform private.lock_auto_join();
+        perform private.lock_profiles();
     end if;
 
     insert into public.organizations (name, created_by, auto_join)
@@ -119,7 +182,7 @@ end;
 $$;
 
 -- Switching the option off keeps the members it brought in: removing them is a decision for
--- the Members page, one person at a time.
+-- the Members page, one person at a time. Switching it on again leaves out whoever was removed.
 create function public.set_organization_auto_join(p_org_id uuid, p_enabled boolean)
 returns void
 language plpgsql
@@ -128,6 +191,9 @@ set search_path = ''
 as $$
 begin
     perform private.lock_auto_join();
+    if p_enabled then
+        perform private.lock_profiles();
+    end if;
     perform private.lock_organization(p_org_id);
     perform private.require_role(p_org_id, array['owner']::public.org_role []);
 

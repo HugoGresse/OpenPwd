@@ -1,8 +1,9 @@
 <script lang="ts">
+	import type { SubmitFunction } from '$app/forms';
 	import { enhance } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import FreeTextImport from '#lib/components/FreeTextImport.svelte';
-	import type { FreeTextEntry } from '#lib/free-text-import.ts';
+	import type { ReviewedEntry } from '#lib/free-text-import.ts';
 	import { MAX_IMPORT_ROWS, parseImport } from '#lib/import.ts';
 	import type { PageProps } from './$types';
 
@@ -15,15 +16,36 @@
 
 	let mode = $state<(typeof modes)[number]['id']>('table');
 	let table = $state('');
-	let entries = $state<FreeTextEntry[]>([]);
+	let entries = $state<ReviewedEntry[]>([]);
 	let importCount = $state(0);
 	let importing = $state(false);
 
 	const preview = $derived(parseImport(table));
+	// One id per row for as long as the pasted text stays the same: importing it a second time
+	// after a timeout then skips the rows that were already saved.
+	const rowIds = $derived(preview.rows.map(() => crypto.randomUUID()));
 	const problemCount = $derived(preview.rows.filter((row) => row.problem).length);
 	const ready = $derived(preview.rows.length > 0 && problemCount === 0 && !preview.problem);
 	const message = $derived(form && 'message' in form ? form.message : undefined);
-	const imported = $derived(form && 'imported' in form ? form.imported : undefined);
+	const imported = $derived(
+		form && 'imported' in form && !('message' in form) ? form.imported : undefined
+	);
+
+	const importReviewed: SubmitFunction = () => {
+		importing = true;
+		return async ({ result, update }) => {
+			await update({ reset: false });
+			importing = false;
+			if (result.type === 'success') {
+				entries = [];
+				importCount += 1;
+			}
+			// What was saved before a failure leaves the list: the rest stays to be fixed.
+			else if (result.type === 'failure' && typeof result.data?.imported === 'number') {
+				entries = entries.slice(result.data.imported);
+			}
+		};
+	};
 </script>
 
 <h2>Import passwords</h2>
@@ -62,32 +84,12 @@
 </div>
 
 {#if mode === 'text'}
-	<form
-		method="POST"
-		action="?/reviewed"
-		class="card stack"
-		autocomplete="off"
-		use:enhance={() => {
-			importing = true;
-			return async ({ result, update }) => {
-				await update({ reset: false });
-				importing = false;
-				if (result.type === 'success') {
-					entries = [];
-					importCount += 1;
-				}
-				// What was saved before a failure must not be imported a second time.
-				else if (result.type === 'failure' && typeof result.data?.imported === 'number') {
-					entries = entries.slice(result.data.imported);
-				}
-			};
-		}}
-	>
+	<div class="card stack">
 		<!-- A fresh component after each import: the pasted text must not stay on screen. -->
 		{#key importCount}
-			<FreeTextImport bind:entries {importing} />
+			<FreeTextImport bind:entries {importing} onimport={importReviewed} />
 		{/key}
-	</form>
+	</div>
 {:else}
 	<form
 		method="POST"
@@ -113,6 +115,7 @@
 			Pasted table
 			<textarea name="table" rows="8" spellcheck="false" bind:value={table}></textarea>
 		</label>
+		<input type="hidden" name="ids" value={JSON.stringify(rowIds)} />
 
 		{#if preview.problem}
 			<p class="alert" role="alert">{preview.problem}</p>

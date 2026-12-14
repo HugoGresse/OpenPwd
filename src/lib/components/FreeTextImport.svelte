@@ -1,13 +1,16 @@
 <script lang="ts">
-	import { entryProblem, parseFreeText, type FreeTextEntry } from '#lib/free-text-import.ts';
+	import type { SubmitFunction } from '$app/forms';
+	import { enhance } from '$app/forms';
+	import { entryProblem, parseFreeText, type ReviewedEntry } from '#lib/free-text-import.ts';
 	import { MAX_IMPORT_ROWS } from '#lib/import.ts';
 
 	interface Props {
-		entries: FreeTextEntry[];
+		entries: ReviewedEntry[];
 		importing: boolean;
+		onimport: SubmitFunction;
 	}
 
-	let { entries = $bindable(), importing }: Props = $props();
+	let { entries = $bindable(), importing, onimport }: Props = $props();
 
 	let text = $state('');
 	let overflow = $state(0);
@@ -15,17 +18,18 @@
 
 	const problems = $derived(entries.map(entryProblem));
 	const problemCount = $derived(problems.filter(Boolean).length);
-	const ready = $derived(entries.length > 0 && problemCount === 0);
+	const guessCount = $derived(entries.filter((entry) => entry.guessed).length);
+	const ready = $derived(entries.length > 0 && problemCount === 0 && guessCount === 0);
 
 	function findEntries() {
 		const result = parseFreeText(text);
-		entries = result.entries;
+		entries = result.entries.map((entry) => ({ ...entry, id: crypto.randomUUID() }));
 		overflow = result.overflow;
 		searched = true;
 	}
 
-	const removeEntry = (index: number) => {
-		entries = entries.filter((_, position) => position !== index);
+	const removeEntry = (id: string) => {
+		entries = entries.filter((entry) => entry.id !== id);
 	};
 </script>
 
@@ -71,21 +75,27 @@
 		{entries.length === 1 ? 'password' : 'passwords'} found. Correct what was guessed wrong, and remove
 		what is not a password.
 	</p>
+	<!-- Outside the form on purpose: Enter in one of these fields must not import everything. -->
 	<ol class="entries">
-		{#each entries as entry, index (entry)}
+		{#each entries as entry, index (entry.id)}
 			<li class="card entry">
 				<div class="spread">
 					<strong>{index + 1}. {entry.title || 'Untitled'}</strong>
 					<div class="row">
 						{#if problems[index]}
 							<span class="problem">{problems[index]}</span>
+						{:else if entry.guessed}
+							<label class="check confirm">
+								<input type="checkbox" onchange={() => (entry.guessed = false)} />
+								<span>The password is the right one</span>
+							</label>
 						{:else}
 							<span class="badge">ready</span>
 						{/if}
 						<button
 							type="button"
 							class="btn btn-small btn-danger"
-							onclick={() => removeEntry(index)}
+							onclick={() => removeEntry(entry.id)}
 						>
 							Remove
 						</button>
@@ -126,10 +136,10 @@
 			</li>
 		{/each}
 	</ol>
-	<input type="hidden" name="rows" value={JSON.stringify(entries)} />
 {/if}
 
-<div class="row">
+<form method="POST" action="?/reviewed" class="row" use:enhance={onimport}>
+	<input type="hidden" name="rows" value={JSON.stringify(entries)} />
 	<button class="btn btn-primary" disabled={!ready || importing}>
 		{importing ? 'Importing…' : 'Import'}
 	</button>
@@ -138,8 +148,14 @@
 			Fix {problemCount}
 			{problemCount === 1 ? 'entry' : 'entries'} before importing.
 		</span>
+	{:else if guessCount > 0}
+		<span class="problem">
+			{guessCount}
+			{guessCount === 1 ? 'password was' : 'passwords were'} picked among several words. Check each one
+			and tick it.
+		</span>
 	{/if}
-</div>
+</form>
 
 <style>
 	textarea,
@@ -165,6 +181,10 @@
 
 	.entry textarea {
 		min-height: 64px;
+	}
+
+	.confirm {
+		color: var(--red);
 	}
 
 	.grid {

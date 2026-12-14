@@ -6,7 +6,9 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals }) => {
 	const { data, error } = await locals.supabase
 		.from('organization_members')
-		.select('role, organizations(id, name)')
+		.select(
+			'role, organizations(id, name, auto_join, creator:profiles!organizations_created_by_fkey(email))'
+		)
 		.eq('user_id', locals.user?.id ?? '')
 		.order('created_at');
 	if (error) throw error;

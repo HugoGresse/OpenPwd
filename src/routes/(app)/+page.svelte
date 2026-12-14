@@ -20,7 +20,14 @@
 					class="card org spread"
 					href={resolve('/(app)/orgs/[orgId]', { orgId: organization.id })}
 				>
-					<h2>{organization.name}</h2>
+					<div>
+						<h2>{organization.name}</h2>
+						<!-- Anyone may create an organization that everybody joins: say whose it is. -->
+						<span class="muted origin">
+							{organization.auto_join ? 'Open to everyone · ' : ''}created by
+							{organization.creator?.email ?? 'a former member'}
+						</span>
+					</div>
 					<span class="badge">{organization.role}</span>
 				</a>
 			</li>
@@ -73,5 +80,9 @@
 
 	.hint {
 		display: block;
+	}
+
+	.origin {
+		font-size: 14px;
 	}
 </style>

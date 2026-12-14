@@ -246,6 +246,11 @@ isOneToOne: false
 "set_slack_notifications":
 { Args: { "p_notify": string,"p_org_id": string,"p_url"?: string }; Returns: undefined
                            },
+"slack_delivery":
+{ Args: { "p_org_id": string }; Returns: {
+              "detail": string,"requested_at": string,"status": string
+            }[]
+                           },
 "test_slack_notifications":
 { Args: { "p_org_id": string }; Returns: undefined
                            },

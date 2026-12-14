@@ -9,6 +9,7 @@ const entry = (fields: Partial<FreeTextEntry>): FreeTextEntry => ({
 	password: '',
 	note: '',
 	fields: [],
+	guessed: false,
 	...fields
 });
 
@@ -54,8 +55,54 @@ describe('parseFreeText', () => {
 				url: 'wiki.example.org',
 				username: 'jo@example.org',
 				password: 'Sup3r:Pass',
-				note: 'ask Jo first'
+				note: 'ask Jo first',
+				guessed: true
 			})
+		]);
+	});
+
+	it('reads title, login and password on three bare lines, and asks to check the guess', () => {
+		expect(parseFreeText('Wiki\nadmin\nhunter2\nold server').entries).toEqual([
+			entry({
+				title: 'Wiki',
+				username: 'admin',
+				password: 'hunter2',
+				note: 'old server',
+				guessed: true
+			})
+		]);
+	});
+
+	it('trusts a password named as such over a word that was only guessed', () => {
+		expect(parseFreeText('Wiki\nadmin\nmdp: hunter2').entries).toEqual([
+			entry({ title: 'Wiki', username: 'admin', password: 'hunter2' })
+		]);
+	});
+
+	it('reads an IP address or a host with a port as the website, not as a password', () => {
+		expect(parseFreeText('Router\n192.168.1.1:8080\npwd: x').entries[0]).toMatchObject({
+			url: '192.168.1.1:8080',
+			password: 'x'
+		});
+		expect(parseFreeText('NAS\nnas.example.org:5001\npwd: x').entries[0]?.url).toBe(
+			'nas.example.org:5001'
+		);
+	});
+
+	it('recognises the login labels French documents use', () => {
+		const text = [
+			'Banque',
+			'Nom d’utilisateur\u00a0: tresorier',
+			'Mot de passe\u00a0: x',
+			'',
+			'Asso',
+			'Adresse mail : contact@example.org',
+			'mdp : y'
+		].join('\n');
+
+		expect(parseFreeText(text).entries.map((found) => found.username)).toEqual([
+			'tresorier',
+			'contact@example.org'
 		]);
 	});
 
@@ -113,7 +160,12 @@ describe('entryProblem', () => {
 		[{ password: 'x' }, 'Missing title'],
 		[{ title: 'Bank' }, 'Missing password'],
 		[{ title: 'Bank', password: 'x', url: 'not an address' }, 'The website is not a valid address'],
-		[{ title: 'Bank', password: 'x', fields: [{ label: ' ', value: 'y' }] }, 'A field has no name']
+		[{ title: 'Bank', password: 'x', fields: [{ label: ' ', value: 'y' }] }, 'A field has no name'],
+		[{ title: 'T'.repeat(121), password: 'x' }, 'The title is too long (120 characters at most)'],
+		[
+			{ title: 'Bank', password: 'x', note: 'n'.repeat(10_001) },
+			'The note is too long (10000 characters at most)'
+		]
 	])('reports %o as %s', (fields, expected) => {
 		expect(entryProblem(entry(fields))).toBe(expected);
 	});
