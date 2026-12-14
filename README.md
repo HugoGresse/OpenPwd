@@ -110,15 +110,17 @@ allowed domain).
 
 ### 3. Deploy on Vercel
 
-Import the repository as a Vercel project. The framework preset is detected (SvelteKit), and
-the application runs as one Node.js function with no state: all data lives in Supabase.
+The application runs as one Node.js function with no state: all data lives in Supabase. It
+is built and uploaded by the `deploy` workflow, so Vercel needs no access to the repository
+and creates no preview deployment for pull requests.
 
+- **GitHub** (repository settings → Secrets and variables → Actions): a secret `VERCEL_TOKEN`
+  (a Vercel access token scoped to the team, with an expiry date) and two variables,
+  `VERCEL_SCOPE` (the team slug) and `VERCEL_PROJECT` (the project name). The first run
+  creates the project.
 - **Function region** (Settings → Functions): the one closest to the Supabase project. Every
   request makes several database calls, and the default region is in the United States.
 - **Domain** (Settings → Domains): `<app-domain>`, the one declared in Supabase.
-- **Preview deployments**: every pull request gets a public URL that talks to the production
-  database. Nobody can sign in there, because Supabase refuses the redirect, but protect them
-  with Deployment Protection or turn them off.
 - **Environment variables**, for the Production environment. None of them is a secret:
 
 | Variable                   | Value                                                                   |
@@ -142,14 +144,13 @@ time a member opens one (see "A compromised application server" above).
 
 ### Continuous deployment
 
-A push to `main` deploys the application through Vercel's GitHub integration. Database
-migrations are applied by the Supabase GitHub integration (Project settings → Integrations →
-GitHub, deploy to production on `main`). Both run on the same push, in no guaranteed order, so
-a migration must stay compatible with the previous application version: add first, remove in
-a later release.
+A push to `main` runs `quality` (linters, unit and database tests, build), and `deploy`
+publishes that commit to Vercel once it has passed. Database migrations are applied by the
+Supabase GitHub integration (Project settings → Integrations → GitHub, deploy to production on
+`main`). The two are not ordered, so a migration must stay compatible with the previous
+application version: add first, remove in a later release.
 
-GitHub Actions only checks: `quality` (linters, unit and database tests, build) and `security`
-(dependency and secret scan, on every push and weekly).
+`security` scans dependencies and secrets on every push and weekly.
 
 ## Importing existing passwords
 

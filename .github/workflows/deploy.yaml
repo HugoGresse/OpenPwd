@@ -1,0 +1,63 @@
+name: deploy
+
+on:
+  workflow_run:
+    workflows:
+      - quality
+    types:
+      - completed
+  workflow_dispatch:
+
+concurrency:
+  # Keyed on what was checked, so that a pull request's run cannot cancel a deploy of main.
+  group: >-
+    deploy-${{ github.event.workflow_run.event || 'manual' }}-${{
+    github.event.workflow_run.head_branch || github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Must match the Bun that wrote bun.lock: an older Bun cannot read a newer lockfile.
+  BUN_VERSION: 1.4.5
+  VERCEL_CLI_VERSION: 69.1.0
+
+jobs:
+  vercel:
+    # A quality run on a pull request must never deploy: only one that passed on main does.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+      VERCEL_PROJECT: ${{ vars.VERCEL_PROJECT }}
+    steps:
+      - name: check out the commit that passed the quality checks
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - name: create the Vercel project on the first run
+        run: |
+          bunx "vercel@${VERCEL_CLI_VERSION}" project inspect "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE" ||
+            bunx "vercel@${VERCEL_CLI_VERSION}" project create "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE"
+      - name: pull the project settings and environment
+        run: >-
+          bunx "vercel@${VERCEL_CLI_VERSION}" pull --yes --environment production
+          --project "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE"
+      - name: build the application
+        run: >-
+          bunx "vercel@${VERCEL_CLI_VERSION}" build --prod
+          --project "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE"
+      - name: deploy the build to production
+        run: >-
+          bunx "vercel@${VERCEL_CLI_VERSION}" deploy --prebuilt --prod
+          --project "$VERCEL_PROJECT" --scope "$VERCEL_SCOPE"

@@ -10,7 +10,8 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter(),
+			// Fixed, or the function would run on whatever Node the build machine happens to have.
+			adapter: adapter({ runtime: 'nodejs24.x' }),
 			csp: {
 				directives: {
 					'default-src': ['none'],
