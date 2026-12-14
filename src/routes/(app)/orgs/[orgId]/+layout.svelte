@@ -8,11 +8,14 @@
 	const sections = [
 		{ route: '/(app)/orgs/[orgId]', label: 'Passwords', managersOnly: false },
 		{ route: '/(app)/orgs/[orgId]/members', label: 'Members', managersOnly: false },
-		{ route: '/(app)/orgs/[orgId]/audit', label: 'Audit log', managersOnly: true }
+		{ route: '/(app)/orgs/[orgId]/audit', label: 'Audit log', managersOnly: true },
+		{ route: '/(app)/orgs/[orgId]/backup', label: 'Backup', ownersOnly: true }
 	] as const;
 
 	const visibleSections = $derived(
-		sections.filter((section) => data.canManage || !section.managersOnly)
+		sections.filter((section) =>
+			'ownersOnly' in section ? data.role === 'owner' : data.canManage || !section.managersOnly
+		)
 	);
 	const passwordRoutes = [`${sections[0].route}/entries`, `${sections[0].route}/import`];
 	const isCurrent = (route: string) =>

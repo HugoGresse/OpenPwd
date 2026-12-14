@@ -217,6 +217,9 @@ isOneToOne: false
 "delete_entry":
 { Args: { "p_entry_id": string }; Returns: undefined
                            },
+"export_organization":
+{ Args: { "p_org_id": string }; Returns: Json
+                           },
 "health":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
@@ -228,6 +231,9 @@ isOneToOne: false
                            },
 "remove_member":
 { Args: { "p_org_id": string,"p_user_id": string }; Returns: undefined
+                           },
+"restore_entries":
+{ Args: { "p_entries": Json,"p_org_id": string }; Returns: number
                            },
 "reveal_entry":
 { Args: { "p_action": string,"p_entry_id": string,"p_field": string }; Returns: {

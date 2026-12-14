@@ -19,6 +19,11 @@ const DATABASE_FAILURES: Record<string, Failure> = {
 		code: 'version_conflict',
 		message: 'Someone else changed this entry. Reload and try again.'
 	},
+	invalid_backup: {
+		status: 422,
+		code: 'invalid_backup',
+		message: 'This file is not a valid OpenPwd backup.'
+	},
 	last_owner: {
 		status: 409,
 		code: 'last_owner',

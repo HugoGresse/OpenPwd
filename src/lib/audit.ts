@@ -17,6 +17,7 @@ const entryName = (event: AuditEvent) => `“${event.entry_title ?? 'deleted ent
 const DESCRIPTIONS: Record<string, (event: AuditEvent, detail: Record<string, unknown>) => string> =
 	{
 		'org.create': (_, detail) => `Created the organization ${text(detail.name)}`,
+		'org.export': (_, detail) => `Downloaded a backup of ${text(detail.entries)} passwords`,
 		'member.add': (_, detail) => `Added ${text(detail.email)} as ${text(detail.role)}`,
 		'member.role': (_, detail) => `Changed a role from ${text(detail.from)} to ${text(detail.to)}`,
 		'member.remove': (_, detail) => `Removed ${text(detail.email)}`,
@@ -26,6 +27,7 @@ const DESCRIPTIONS: Record<string, (event: AuditEvent, detail: Record<string, un
 		'entry.create': (event) => `Created ${entryName(event)}`,
 		'entry.update': (event) => `Edited ${entryName(event)}`,
 		'entry.delete': (event) => `Deleted ${entryName(event)}`,
+		'entry.restore': (event) => `Restored ${entryName(event)} from a backup`,
 		'secret.view': (event, detail) => `Revealed ${text(detail.field)} of ${entryName(event)}`,
 		'secret.copy': (event, detail) => `Copied ${text(detail.field)} of ${entryName(event)}`,
 		'secret.edit': (event) => `Opened ${entryName(event)} for editing`

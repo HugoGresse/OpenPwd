@@ -13,7 +13,8 @@ SvelteKit + TypeScript, Supabase (Postgres, Auth), Google Cloud KMS.
   asks KMS to decrypt **as the signed-in member**, with that member's own Google access token,
   so Google decides who may decrypt (IAM on the key, normally granted to a Google group).
 - **Audit**: a ciphertext leaves the database only through `reveal_entry()`, which writes the
-  audit row in the same transaction. The `audit_log` table is append-only.
+  audit row in the same transaction, or in the backup an owner downloads, which is recorded the
+  same way. The `audit_log` table is append-only.
 - **Database**: the browser never talks to Supabase. The server acts as the member, so
   row-level security applies to every query, and API roles can only read: all writes go
   through audited SQL functions.
@@ -135,9 +136,10 @@ and creates no preview deployment for pull requests.
   it.
 - **Rate limiting**: add a Vercel Firewall rate-limit rule on the whole site. A request with a
   forged but well-formed session cookie costs one call to Supabase Auth before it is refused.
-- **Backups**: the database is the only state. Use Supabase backups (paid plans) or a
-  scheduled encrypted `pg_dump`. A dump holds ciphertext only; it is useless without KMS, and
-  the KMS key is useless without the dump, so never delete the key.
+- **Backups**: the database is the only state, and the Free plan keeps no copy of it. The
+  owners of each organization download its backup from the application: see "Backups" below.
+  A backup holds ciphertext only; it is useless without KMS, and the KMS key is useless
+  without the backup, so never delete the key.
 
 The host is part of what you trust: decrypted secrets pass through the function's memory each
 time a member opens one (see "A compromised application server" above).
@@ -162,6 +164,36 @@ field. Nothing is written unless every row is valid.
 After importing, delete the source document including its version history, and change the
 passwords it contained: everyone who could open the document still knows them.
 
+## Backups
+
+The application holds no database credential, so nothing can copy the database on a schedule.
+A backup is a file that an owner downloads from the **Backup** page of an organization, and it
+only exists if someone takes it: the page shows when the last one was taken, and a recurring
+reminder in the owners' calendar does the rest.
+
+The file holds every entry of the organization (title, website, username, and the secrets as
+KMS ciphertext, with their earlier versions) and the list of its members and invites. The
+audit log is not in it.
+
+- The secrets in it can only be opened with the KMS key, by a member of the Google group that
+  may use it. Titles, usernames, websites and member emails are readable: keep the file where
+  only owners can reach it.
+- Only an owner can download it, because it releases every ciphertext at once, past the limit
+  on secrets opened per minute. Each download is a line in the audit log.
+
+### Restoring
+
+On the same page, choose a backup file. The entries of the file that no longer exist are put
+back as they were, each with a line in the audit log. An entry that still exists is never
+changed: to return one to the state of a backup, delete it first.
+
+When the database itself is lost:
+
+1. Create a new project as in "2. Supabase" above and point the application at it. Keep the
+   same KMS key: the backup cannot be opened with another one.
+2. Each owner signs in, creates their organization again and restores its file there.
+3. Add the members again. Choosing the file on the Backup page lists who they were.
+
 ## Access model
 
 | Role   | Passwords   | Members                   | Audit log |
@@ -169,6 +201,8 @@ passwords it contained: everyone who could open the document still knows them.
 | member | read, write | see, leave                | no        |
 | admin  | read, write | add, remove, change roles | read      |
 | owner  | read, write | same, and manage owners   | read      |
+
+Owners alone can download and restore a backup.
 
 An organization can point at its own KMS key (`organizations.kms_key_name`, set in SQL); by
 default all organizations share `KMS_KEY_NAME`, and separation between them is enforced by the
