@@ -14,7 +14,7 @@ RUN SUPABASE_URL=http://build.invalid \
     KMS_MODE=google \
     bun run build
 
-FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:a84242e747fbb5aaaa0180c273b6f7130ca34b3300082192ef58eea96089eb3c
+FROM gcr.io/distroless/nodejs26-debian13:nonroot@sha256:98f3e55809fbef854a14bbcfc7a83e70906ff818643b60ff1c997a1c9ff49ac9
 
 WORKDIR /usr/local/lib/openpwd
 
