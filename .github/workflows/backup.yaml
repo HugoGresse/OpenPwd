@@ -1,0 +1,100 @@
+name: backup
+
+on:
+  schedule:
+    - cron: '23 2 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    # Named explicitly to get `pipefail`: a failed pg_dump must fail its step even though its
+    # output is piped.
+    shell: bash
+
+env:
+  # pg_dump refuses a server newer than itself: keep the major version at the database's or
+  # above.
+  POSTGRES_IMAGE: postgres:17.11-alpine3.24@sha256:e5d2edd28b1f8d40a0a6c0c9cdc545b19b56a0d5d88f94bc11a97d970d4700d0
+  RECIPIENTS: .github/backup-recipients.txt
+
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    # Holds the database URL and the bucket settings, and only accepts runs from main.
+    environment: backup
+    permissions:
+      contents: read
+      # Signs in to Google Cloud with a short-lived token: no storage key is stored anywhere.
+      id-token: write
+    steps:
+      - name: check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: refuse to run without a recipient
+        run: grep --quiet '^age1' "$RECIPIENTS"
+      - name: install age
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends age
+      - name: dump the database
+        env:
+          # A read-only role: see "Backups" in the README. No other step receives it.
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          # Runs a PostgreSQL client from the image. The URL is expanded inside the container, so
+          # that it never appears on a command line of the runner.
+          postgres() {
+            docker run --rm --env BACKUP_DATABASE_URL "$POSTGRES_IMAGE" \
+              sh -c "exec \"\$0\" --dbname \"\$BACKUP_DATABASE_URL\" \"\$@\"" "$@"
+          }
+          # psql before 17.6 does not know the \restrict lines that pg_dump now writes.
+          portable() {
+            sed -E 's/^\\(un)?restrict .*$/-- &/'
+          }
+          mkdir "$RUNNER_TEMP/dump"
+          cd "$RUNNER_TEMP/dump"
+
+          # The schema is restored from the migrations: this says which ones were applied.
+          postgres psql --no-psqlrc --tuples-only --no-align \
+            --command 'select version from supabase_migrations.schema_migrations order by version' \
+            > migrations.txt
+
+          # For reference only, to compare with the migrations if production ever drifted.
+          postgres pg_dump --schema-only --quote-all-identifiers \
+            --schema public --schema private | portable > schema.sql
+
+          # The application's tables and the members' accounts. Sessions and the rest of the
+          # auth schema are left out: after a restore, everyone signs in again. A table added
+          # outside these two schemas must be added here.
+          {
+            # Triggers must not fire on restore: one of them creates the profile of a new user.
+            echo 'SET session_replication_role = replica;'
+            postgres pg_dump --data-only --quote-all-identifiers \
+              --table 'public.*' --table 'private.*' \
+              --table auth.users --table auth.identities | portable
+            echo 'RESET ALL;'
+          } > data.sql
+
+          test -s migrations.txt
+          grep --quiet '^COPY "auth"."users" ' data.sql
+          grep --quiet '^COPY "public"."entries" ' data.sql
+      - name: encrypt the dump and delete the plain files
+        run: |
+          tar --create --gzip --directory "$RUNNER_TEMP/dump" . |
+            age --encrypt --recipients-file "$RECIPIENTS" --output "$RUNNER_TEMP/backup.tar.gz.age"
+          rm -r "$RUNNER_TEMP/dump"
+      - name: sign in to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.BACKUP_WORKLOAD_IDENTITY_PROVIDER }}
+      - name: upload the encrypted dump
+        env:
+          BACKUP_BUCKET: ${{ vars.BACKUP_BUCKET }}
+        run: |
+          name="openpwd-$(date --utc +%Y-%m-%dT%H%M%SZ).tar.gz.age"
+          gcloud storage cp "$RUNNER_TEMP/backup.tar.gz.age" "gs://$BACKUP_BUCKET/$name"
+          echo "Uploaded $name ($(stat --format %s "$RUNNER_TEMP/backup.tar.gz.age") bytes)" >> "$GITHUB_STEP_SUMMARY"

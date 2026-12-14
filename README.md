@@ -135,9 +135,10 @@ and creates no preview deployment for pull requests.
   it.
 - **Rate limiting**: add a Vercel Firewall rate-limit rule on the whole site. A request with a
   forged but well-formed session cookie costs one call to Supabase Auth before it is refused.
-- **Backups**: the database is the only state. Use Supabase backups (paid plans) or a
-  scheduled encrypted `pg_dump`. A dump holds ciphertext only; it is useless without KMS, and
-  the KMS key is useless without the dump, so never delete the key.
+- **Backups**: the database is the only state, and the Free plan keeps no copy of it. The
+  `backup` workflow stores an encrypted dump every night: set it up as described in "Backups"
+  below, or use Supabase backups (paid plans). A dump holds ciphertext only; it is useless
+  without KMS, and the KMS key is useless without the dump, so never delete the key.
 
 The host is part of what you trust: decrypted secrets pass through the function's memory each
 time a member opens one (see "A compromised application server" above).
@@ -151,6 +152,113 @@ Supabase GitHub integration (Project settings → Integrations → GitHub, deplo
 application version: add first, remove in a later release.
 
 `security` scans dependencies and secrets on every push and weekly.
+
+### Backups
+
+Every night, and on demand with `gh workflow run backup`, the `backup` workflow dumps the
+database with `pg_dump`, encrypts the dump with [age](https://age-encryption.org) and uploads
+it to a Cloud Storage bucket, which deletes it after 90 days.
+
+A dump holds the application's tables (`public`, `private`) and the members' accounts
+(`auth.users`, `auth.identities`). The secrets in it are KMS ciphertext, but member emails,
+entry titles, usernames, URLs and the audit log are readable. So it is encrypted on the runner,
+for a key that only the operator holds, and it is never stored as a workflow artifact.
+
+What the workflow is trusted with:
+
+- **A database password**, the only one that exists outside Supabase. It belongs to a role
+  that reads every table and can write nothing. Reading this way goes around row-level
+  security and leaves no line in the audit log: whoever steals it can copy what a dump holds,
+  but can neither decrypt a secret nor change a row. It is a secret of a GitHub environment
+  that only `main` can use, and the dump is the only step that receives it.
+- **No storage key**: the run signs in to Google Cloud with the short-lived token GitHub
+  issues to it, and may only add objects. It cannot read, replace or delete a dump.
+- **No decryption key**: the repository holds the public key only.
+
+Set it up once:
+
+1. Create the key pair with `age-keygen -o openpwd-backup.key`, and commit the public key it
+   prints (`age1…`) as a line of `.github/backup-recipients.txt`. Keep the file somewhere
+   that survives the loss of your computer, and not in OpenPwd: without it no backup can be
+   read.
+2. Create the read-only role, in the Supabase SQL editor:
+
+```sql
+create role backup login bypassrls password '<a long random password>';
+grant pg_read_all_data to backup;
+```
+
+3. Create the bucket and let the workflow add objects to it, in the project of the KMS key or
+   any other:
+
+```bash
+echo '{"rule": [{"action": {"type": "Delete"}, "condition": {"age": 90}}]}' > lifecycle.json
+gcloud storage buckets create gs://<bucket> --location europe-west1 --lifecycle-file lifecycle.json --uniform-bucket-level-access --public-access-prevention
+gcloud iam workload-identity-pools create github --location global
+gcloud iam workload-identity-pools providers create-oidc openpwd --location global --workload-identity-pool github --issuer-uri https://token.actions.githubusercontent.com --attribute-mapping google.subject=assertion.sub --attribute-condition "assertion.repository == '<owner>/<repository>'"
+gcloud storage buckets add-iam-policy-binding gs://<bucket> --role roles/storage.objectCreator --member principal://iam.googleapis.com/projects/<project-number>/locations/global/workloadIdentityPools/github/subject/repo:<owner>/<repository>:environment:backup
+```
+
+4. In the GitHub repository settings, create an environment named `backup` whose deployment
+   branches are limited to `main`, then fill it. The database URL is the **session pooler**
+   connection string of the Supabase project (GitHub runners have no IPv6), with the user
+   `backup.<project>` and its password:
+
+```bash
+gh secret set BACKUP_DATABASE_URL --env backup
+gh variable set BACKUP_BUCKET --env backup --body <bucket>
+gh variable set BACKUP_WORKLOAD_IDENTITY_PROVIDER --env backup --body projects/<project-number>/locations/global/workloadIdentityPools/github/providers/openpwd
+```
+
+5. Start a run by hand and restore it locally, as below. A backup that was never restored is
+   a hope, not a backup.
+
+GitHub emails a failed scheduled run to whoever last edited the schedule, and stops the
+schedules of a public repository after 60 days without a commit: `gcloud storage ls --long
+gs://<bucket>` shows whether last night's dump is there.
+
+#### Restoring
+
+Download a dump and decrypt it:
+
+```bash
+gcloud storage cp gs://<bucket>/openpwd-<date>.tar.gz.age .
+mkdir restore
+age --decrypt --identity openpwd-backup.key openpwd-<date>.tar.gz.age | tar --extract --gzip --directory restore
+```
+
+`restore/data.sql` holds the rows, `restore/migrations.txt` the migrations that were applied
+when it was taken, and `restore/schema.sql` the schema as it was, for reference: the schema is
+always rebuilt from `supabase/migrations`.
+
+**Into a local database**, to check a backup or to read old data. This erases the local
+database:
+
+```bash
+supabase start
+supabase db reset --no-seed --version "$(tail -n 1 restore/migrations.txt)"
+docker exec --interactive supabase_db_OpenPwd psql --username postgres --dbname postgres --single-transaction --set ON_ERROR_STOP=1 < restore/data.sql
+```
+
+The rows are then visible in Studio. The local application cannot open the secrets: they are
+still encrypted with the production KMS key.
+
+**Into a new Supabase project**, when production is lost:
+
+1. Create the project as in "2. Supabase" above, without step 5: the settings come back with
+   the data. Apply the migrations up to the last one listed in `restore/migrations.txt`.
+2. Load the data with the `postgres` connection string of the new project:
+
+```bash
+psql --single-transaction --set ON_ERROR_STOP=1 --file restore/data.sql '<connection string>'
+```
+
+3. Replace the redirect URI of the Google OAuth client with the new project's, set
+   `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Vercel and deploy again.
+4. Create the `backup` role again and update `BACKUP_DATABASE_URL`.
+
+Members keep their accounts, organizations and history, and sign in again: sessions are not
+part of a dump.
 
 ## Importing existing passwords
 

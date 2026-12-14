@@ -1,0 +1,3 @@
+# age public keys that the `backup` workflow encrypts the database dump for, one per line.
+# Only the holder of a matching private key can read a backup: see "Backups" in the README.
+# The workflow refuses to run while this file lists no key.
