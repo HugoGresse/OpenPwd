@@ -177,8 +177,6 @@ begin
             raise exception 'invalid_backup' using errcode = '22023';
         end if;
 
-        continue when exists (select 1 from public.entries where id = v_entry.id);
-
         insert into public.entries (
             id,
             org_id,
@@ -210,7 +208,12 @@ begin
             auth.uid(),
             coalesce(v_entry.created_at, now()),
             coalesce(v_entry.updated_at, now())
-        );
+        )
+        on conflict (id) do nothing;
+
+        -- Not a check made beforehand: two restores of the same file at the same moment would
+        -- both pass it, and the second would fail on the first one's row.
+        continue when not found;
 
         insert into public.entry_versions (
             entry_id, secret_version, secret_ciphertext, kms_key_name, replaced_at
@@ -245,3 +248,72 @@ $$;
 
 grant execute on function public.export_organization(uuid) to authenticated;
 grant execute on function public.restore_entries(uuid, jsonb) to authenticated;
+
+-- An export releases every ciphertext of the organization at once: it is announced in Slack
+-- like a reveal, whichever of the two settings is on. Someone who wants a quiet channel still
+-- wants to know that the whole vault was copied.
+create or replace function private.slack_text(p_event public.audit_log, p_org_name text)
+returns text
+language sql
+stable
+set search_path = ''
+as $$
+    select
+        case p_event.action
+            when 'org.export'
+                then
+                    '📦 ' || private.slack_plain(p_event.actor_email) || ' downloaded a backup of '
+                    || private.slack_plain(p_event.detail ->> 'entries')
+                    || case p_event.detail ->> 'entries' when '1' then ' password of ' else ' passwords of ' end
+                    || private.slack_plain(p_org_name)
+            else
+                '🔑 ' || private.slack_plain(p_event.actor_email) || ' '
+                || case p_event.action
+                    when 'secret.copy'
+                        then 'copied ' || private.slack_plain(p_event.detail ->> 'field') || ' of'
+                    when 'secret.view'
+                        then 'revealed ' || private.slack_plain(p_event.detail ->> 'field') || ' of'
+                    else 'opened for editing'
+                end
+                || ' “' || private.slack_plain(p_event.entry_title) || '” in '
+                || private.slack_plain(p_org_name)
+        end;
+$$;
+
+create or replace function private.notify_slack()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_org_name text;
+begin
+    select organizations.name
+    into v_org_name
+    from public.organizations as organizations
+    where
+        organizations.id = new.org_id
+        and (
+            organizations.slack_notify = 'reveal'
+            or (organizations.slack_notify = 'copy' and new.action in ('secret.copy', 'org.export'))
+        );
+
+    if v_org_name is not null then
+        perform private.post_to_slack(new.org_id, private.slack_text(new, v_org_name));
+    end if;
+
+    return new;
+exception when others then
+    raise warning 'slack notification not queued: %', sqlerrm;
+    return new;
+end;
+$$;
+
+drop trigger audit_log_notify_slack on public.audit_log;
+
+create trigger audit_log_notify_slack
+after insert on public.audit_log
+for each row
+when (new.action in ('secret.view', 'secret.copy', 'secret.edit', 'org.export'))
+execute function private.notify_slack();

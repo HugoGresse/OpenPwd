@@ -1,11 +1,7 @@
-import { json } from '@sveltejs/kit';
 import { backupFileName } from '#lib/backup.ts';
-import { toFailure } from '#lib/server/failures.ts';
+import { isSameOrigin, refuse, refuseFailure } from '#lib/server/api.ts';
 import { isUuid } from '#lib/server/forms.ts';
 import type { RequestHandler } from './$types';
-
-const refuse = (status: number, code: string, message: string) =>
-	json({ code, message }, { status });
 
 const organizationNameOf = (backup: unknown): string => {
 	const organization = (backup as { organization?: { name?: unknown } } | null)?.organization;
@@ -17,7 +13,7 @@ const organizationNameOf = (backup: unknown): string => {
  * The database refuses anyone but an owner and writes the audit row.
  */
 export const POST: RequestHandler = async ({ locals, params, request, url }) => {
-	if (request.headers.get('origin') !== url.origin) {
+	if (!isSameOrigin(request, url)) {
 		return refuse(403, 'forbidden', 'Cross-site requests are not allowed.');
 	}
 	if (!isUuid(params.orgId)) return refuse(400, 'invalid_request', 'The request is not valid.');
@@ -25,14 +21,11 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 	const { data, error } = await locals.supabase.rpc('export_organization', {
 		p_org_id: params.orgId
 	});
-	if (error) {
-		const failure = toFailure(error);
-		if (failure.status >= 500) console.error('export failed', { orgId: params.orgId, error });
-		return refuse(failure.status, failure.code, failure.message);
-	}
+	if (error) return refuseFailure(error, 'export failed', { orgId: params.orgId });
 
 	const fileName = backupFileName(organizationNameOf(data), new Date());
-	return new Response(JSON.stringify(data, null, '\t'), {
+	// A stream, not a string: Vercel limits a response sent in one piece to 4.5 MB.
+	return new Response(new Blob([JSON.stringify(data)]).stream(), {
 		headers: {
 			'content-type': 'application/json',
 			'content-disposition': `attachment; filename="${fileName}"`

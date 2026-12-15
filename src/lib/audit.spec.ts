@@ -14,6 +14,15 @@ describe('describeEvent', () => {
 		);
 	});
 
+	it('counts the passwords of a backup, one or many', () => {
+		const exported = (entries: unknown) =>
+			describeEvent({ action: 'org.export', entry_title: null, detail: { entries } });
+
+		expect(exported(1)).toBe('Downloaded a backup of 1 password');
+		expect(exported(40)).toBe('Downloaded a backup of 40 passwords');
+		expect(exported(undefined)).toBe('Downloaded a backup of ? passwords');
+	});
+
 	it('falls back to the raw action for an unknown event or malformed detail', () => {
 		expect(describeEvent({ action: 'future.event', entry_title: null, detail: null })).toBe(
 			'future.event'

@@ -1,25 +1,56 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import { parseBackup, type ParsedBackup } from '#lib/backup.ts';
-	import { formatDate } from '#lib/format.ts';
+	import {
+		MAX_BACKUP_FILE_BYTES,
+		parseBackup,
+		splitForRestore,
+		type BackupEntry,
+		type ParsedBackup
+	} from '#lib/backup.ts';
+	import { countOf, formatDate } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
-	let { data, form }: PageProps = $props();
+	interface Failure {
+		code?: string;
+		message?: string;
+	}
+
+	interface PartCounts {
+		restored: number;
+		skipped: number;
+	}
+
+	type PartResult = PartCounts | { problem: string } | 'reauth';
+
+	let { data }: PageProps = $props();
 
 	let downloading = $state(false);
 	let downloadProblem = $state<string>();
+	let fileInput = $state<HTMLInputElement>();
 	let chosen = $state<ParsedBackup>();
+	let confirmedOtherOrganization = $state(false);
 	let restoring = $state(false);
+	let progress = $state<string>();
+	let restoreProblem = $state<string>();
+	let outcome = $state<PartCounts>();
 
-	const message = $derived(form && 'message' in form ? form.message : undefined);
-	const restored = $derived(form && 'restored' in form ? form : undefined);
-	const people = $derived(
-		chosen?.problem === undefined && chosen
-			? [...chosen.backup.members, ...chosen.backup.invites]
-			: []
+	const backup = $derived(chosen?.problem === undefined ? chosen?.backup : undefined);
+	const people = $derived(backup ? [...backup.members, ...backup.invites] : []);
+	const fromOtherOrganization = $derived(
+		backup !== undefined && backup.organization.id !== data.organization.id
 	);
+	const lostKeyName = $derived(
+		backup?.organization.kms_key_name && backup.organization.kms_key_name !== data.keyName
+			? backup.organization.kms_key_name
+			: undefined
+	);
+	const canRestore = $derived(
+		backup !== undefined && !restoring && (!fromOtherOrganization || confirmedOtherOrganization)
+	);
+
+	const signInAgain = () =>
+		window.location.assign(`/auth/google?next=${encodeURIComponent(window.location.pathname)}`);
 
 	const fileNameOf = (response: Response): string =>
 		/filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ??
@@ -29,8 +60,12 @@
 		const link = document.createElement('a');
 		link.href = URL.createObjectURL(file);
 		link.download = name;
+		document.body.append(link);
 		link.click();
-		URL.revokeObjectURL(link.href);
+		link.remove();
+		// Not at once: Safari reads the file after the click returns, and saves nothing if the
+		// address is already gone.
+		setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 	}
 
 	async function download() {
@@ -43,11 +78,8 @@
 				void invalidateAll();
 				return;
 			}
-			const failure = (await response.json()) as { code?: string; message?: string };
-			if (failure.code === 'reauth_required') {
-				window.location.assign(`/auth/google?next=${encodeURIComponent(window.location.pathname)}`);
-				return;
-			}
+			const failure = (await response.json()) as Failure;
+			if (failure.code === 'reauth_required') return signInAgain();
 			downloadProblem = failure.message ?? 'The backup could not be downloaded.';
 		} catch {
 			downloadProblem = 'The backup could not be downloaded.';
@@ -58,7 +90,66 @@
 
 	async function choose(event: Event & { currentTarget: HTMLInputElement }) {
 		const file = event.currentTarget.files?.[0];
-		chosen = file ? parseBackup(await file.text()) : undefined;
+		confirmedOtherOrganization = false;
+		restoreProblem = undefined;
+		outcome = undefined;
+		if (!file) chosen = undefined;
+		else if (file.size > MAX_BACKUP_FILE_BYTES) chosen = { problem: 'This file is too large.' };
+		else chosen = parseBackup(await file.text());
+	}
+
+	async function restorePart(entries: BackupEntry[]): Promise<PartResult> {
+		const response = await fetch(`/api/orgs/${data.organization.id}/restores`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ entries })
+		});
+		const body = (await response.json()) as Failure & Partial<PartCounts>;
+		if (body.code === 'reauth_required') return 'reauth';
+		if (!response.ok || body.restored === undefined || body.skipped === undefined) {
+			return { problem: body.message ?? 'The backup could not be restored.' };
+		}
+		return { restored: body.restored, skipped: body.skipped };
+	}
+
+	/** Sending a part again restores nothing twice, so a restore that stopped is simply repeated. */
+	async function restore() {
+		if (!backup || !canRestore) return;
+		restoring = true;
+		restoreProblem = undefined;
+		outcome = undefined;
+		const parts = splitForRestore(backup.entries);
+		const total: PartCounts = { restored: 0, skipped: 0 };
+		let problem: string | undefined;
+		try {
+			for (const [index, entries] of parts.entries()) {
+				progress = parts.length > 1 ? `part ${index + 1} of ${parts.length}` : undefined;
+				const result = await restorePart(entries);
+				if (result === 'reauth') return signInAgain();
+				if ('problem' in result) {
+					problem = result.problem;
+					break;
+				}
+				total.restored += result.restored;
+				total.skipped += result.skipped;
+			}
+		} catch {
+			problem = 'The backup could not be sent.';
+		} finally {
+			restoring = false;
+			progress = undefined;
+			if (total.restored > 0) void invalidateAll();
+		}
+
+		if (problem === undefined) {
+			outcome = total;
+			chosen = undefined;
+			if (fileInput) fileInput.value = '';
+		} else {
+			restoreProblem =
+				`${problem} ${countOf(total.restored, 'password')} restored so far. ` +
+				'Restore again to continue: what is already back is left as it is.';
+		}
 	}
 </script>
 
@@ -84,7 +175,7 @@
 	{/if}
 	<div>
 		<button class="btn btn-primary" type="button" disabled={downloading} onclick={download}>
-			{downloading ? 'Preparing…' : `Download ${data.entryCount} passwords`}
+			{downloading ? 'Preparing…' : `Download ${countOf(data.entryCount, 'password')}`}
 		</button>
 	</div>
 </section>
@@ -96,11 +187,13 @@
 		password that still exists is never changed, and members are not added.
 	</p>
 
-	{#if restored}
+	{#if outcome}
 		<div class="notice stack" role="status">
 			<p>
-				{restored.restored} passwords restored. {restored.alreadyThere} were already here and were left
-				as they are.
+				{countOf(outcome.restored, 'password')} restored. {outcome.skipped} already existed and
+				{outcome.skipped === 1 ? 'was' : 'were'} left as {outcome.skipped === 1
+					? 'it is'
+					: 'they are'}.
 			</p>
 			<p>
 				<a href={resolve('/(app)/orgs/[orgId]', { orgId: data.organization.id })}>
@@ -109,57 +202,75 @@
 			</p>
 		</div>
 	{/if}
-	{#if message}
-		<p class="alert" role="alert">{message}</p>
+	{#if restoreProblem}
+		<p class="alert" role="alert">{restoreProblem}</p>
 	{/if}
 
 	<form
-		method="POST"
-		action="?/restore"
-		enctype="multipart/form-data"
 		class="stack"
-		use:enhance={() => {
-			restoring = true;
-			return async ({ update }) => {
-				await update();
-				restoring = false;
-				chosen = undefined;
-			};
+		onsubmit={(event) => {
+			event.preventDefault();
+			void restore();
 		}}
 	>
 		<label>
 			Backup file
-			<input type="file" name="backup" accept="application/json,.json" required onchange={choose} />
+			<input
+				bind:this={fileInput}
+				type="file"
+				accept="application/json,.json"
+				required
+				disabled={restoring}
+				onchange={choose}
+			/>
 		</label>
 
 		{#if chosen?.problem !== undefined}
 			<p class="alert" role="alert">{chosen.problem}</p>
-		{:else if chosen}
+		{:else if backup}
 			<div class="stack">
 				<p>
-					Backup of <strong>{chosen.backup.organization.name}</strong>, made
-					{formatDate(chosen.backup.exported_at)}: {chosen.backup.entries.length} passwords.
+					Backup of <strong>{backup.organization.name}</strong>, made
+					{formatDate(backup.exported_at)}: {countOf(backup.entries.length, 'password')}.
 				</p>
 				{#if people.length > 0}
 					<details>
 						<summary>{people.length} members and invites at that time</summary>
 						<ul>
-							{#each people as person (person.email)}
+							{#each people as person, index (index)}
 								<li>{person.email} ({person.role})</li>
 							{/each}
 						</ul>
 					</details>
 				{/if}
+				{#if lostKeyName}
+					<p class="alert" role="alert">
+						That organization had its own encryption key, <code>{lostKeyName}</code>, and this one
+						does not use it. The passwords of the backup keep that key, but new ones here will be
+						encrypted with another: set <code>organizations.kms_key_name</code> first to keep them apart.
+					</p>
+				{/if}
+				{#if fromOtherOrganization}
+					<div class="alert stack" role="alert">
+						<p>
+							This backup was not made from <strong>{data.organization.name}</strong>. Restoring it
+							puts its passwords here, where every member of
+							<strong>{data.organization.name}</strong> can open them.
+						</p>
+						<label class="check">
+							<input type="checkbox" bind:checked={confirmedOtherOrganization} />
+							Restore the passwords of “{backup.organization.name}” into “{data.organization.name}”
+						</label>
+					</div>
+				{/if}
 			</div>
 		{/if}
 
 		<div>
-			<button
-				class="btn btn-primary"
-				type="submit"
-				disabled={restoring || !chosen || chosen.problem !== undefined}
-			>
-				{restoring ? 'Restoring…' : 'Restore the missing passwords'}
+			<button class="btn btn-primary" type="submit" disabled={!canRestore}>
+				{restoring
+					? `Restoring${progress ? `, ${progress}` : ''}…`
+					: 'Restore the missing passwords'}
 			</button>
 		</div>
 	</form>

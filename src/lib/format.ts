@@ -9,6 +9,10 @@ const dateFormat = new Intl.DateTimeFormat('en-GB', {
 export const formatDate = (value: string | null | undefined): string =>
 	value ? `${dateFormat.format(new Date(value))} UTC` : '—';
 
+/** "1 password", "3 passwords". */
+export const countOf = (count: number, noun: string): string =>
+	`${count} ${noun}${count === 1 ? '' : 's'}`;
+
 export function safeExternalUrl(value: string | null | undefined): string | undefined {
 	if (!value || !isParsableUrl(value)) return undefined;
 	const { protocol } = new URL(value);

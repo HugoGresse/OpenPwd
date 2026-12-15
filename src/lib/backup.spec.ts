@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupFileName, MAX_BACKUP_ENTRIES, parseBackup } from './backup';
+import { backupFileName, parseBackup, splitForRestore } from './backup';
 
 const entry = {
 	id: '00000000-0000-4000-8000-0000000000e1',
@@ -27,7 +27,11 @@ const backup = {
 	format: 'openpwd-backup',
 	version: 1,
 	exported_at: '2026-12-14T18:00:00+00:00',
-	organization: { id: '10000000-0000-4000-8000-000000000001', name: 'Treasury' },
+	organization: {
+		id: '10000000-0000-4000-8000-000000000001',
+		name: 'Treasury',
+		kms_key_name: null
+	},
 	members: [{ email: 'alice@example.org', role: 'owner' }],
 	invites: [],
 	entries: [entry]
@@ -72,10 +76,58 @@ describe('parseBackup', () => {
 		expect(parsed.problem).toContain('entries.0.secret_ciphertext');
 	});
 
-	it('refuses more entries than one restore accepts', () => {
-		const entries = Array.from({ length: MAX_BACKUP_ENTRIES + 1 }, () => entry);
+	it('refuses a date that cannot be read, which would otherwise fail in the database', () => {
+		const parsed = parse({ ...backup, entries: [{ ...entry, created_at: '14/12/2026 at noon' }] });
 
-		expect(parse({ ...backup, entries }).problem).toContain('entries');
+		expect(parsed.problem).toContain('entries.0.created_at');
+	});
+
+	it('refuses a key that is not a Cloud KMS key', () => {
+		const parsed = parse({
+			...backup,
+			entries: [{ ...entry, kms_key_name: 'https://evil.example/key' }]
+		});
+
+		expect(parsed.problem).toContain('entries.0.kms_key_name');
+	});
+
+	it('reads the key of an organization that had its own', () => {
+		const keyName = 'projects/p/locations/europe-west1/keyRings/ring/cryptoKeys/board';
+		const parsed = parse({
+			...backup,
+			organization: { ...backup.organization, kms_key_name: keyName }
+		});
+
+		expect(parsed).toMatchObject({ backup: { organization: { kms_key_name: keyName } } });
+	});
+});
+
+describe('splitForRestore', () => {
+	const entries = Array.from({ length: 5 }, (_, index) => ({ ...entry, title: `Entry ${index}` }));
+	const entrySize = JSON.stringify(entries[0]).length;
+
+	it('keeps every entry, in order', () => {
+		expect(splitForRestore(entries, entrySize * 2).flat()).toEqual(entries);
+	});
+
+	it('starts a new part when the next entry would not fit', () => {
+		const sizes = splitForRestore(entries, entrySize * 2).map((part) => part.length);
+
+		expect(sizes).toEqual([2, 2, 1]);
+	});
+
+	it('limits how many entries a part holds', () => {
+		const sizes = splitForRestore(entries, entrySize * 100, 3).map((part) => part.length);
+
+		expect(sizes).toEqual([3, 2]);
+	});
+
+	it('sends an entry larger than a part alone rather than dropping it', () => {
+		expect(splitForRestore(entries, 1).map((part) => part.length)).toEqual([1, 1, 1, 1, 1]);
+	});
+
+	it('makes no request for an empty backup', () => {
+		expect(splitForRestore([])).toEqual([]);
 	});
 });
 

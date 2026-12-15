@@ -1,3 +1,5 @@
+import { countOf } from './format';
+
 export interface AuditEvent {
 	action: string;
 	entry_title: string | null;
@@ -17,7 +19,8 @@ const entryName = (event: AuditEvent) => `“${event.entry_title ?? 'deleted ent
 const DESCRIPTIONS: Record<string, (event: AuditEvent, detail: Record<string, unknown>) => string> =
 	{
 		'org.create': (_, detail) => `Created the organization ${text(detail.name)}`,
-		'org.export': (_, detail) => `Downloaded a backup of ${text(detail.entries)} passwords`,
+		'org.export': (_, detail) =>
+			`Downloaded a backup of ${typeof detail.entries === 'number' ? countOf(detail.entries, 'password') : '? passwords'}`,
 		'org.auto_join': (_, detail) =>
 			detail.enabled === true
 				? 'Opened the organization to everyone who signs in'

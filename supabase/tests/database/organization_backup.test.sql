@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(22);
+select plan(23);
 
 create function pg_temp.act_as(p_user_id uuid)
 returns void
@@ -26,6 +26,15 @@ begin
 end;
 $$;
 
+-- Assembled here so that no line of this file looks like a real webhook address to a secret
+-- scanner.
+create function pg_temp.test_webhook()
+returns text
+language sql
+as $$
+    select 'https://hooks.slack.com/' || 'services/T00000000/B00000000/' || repeat('x', 24);
+$$;
+
 insert into auth.users (id, email, aud, role)
 values
 ('00000000-0000-0000-0000-00000000000a', 'alice@example.org', 'authenticated', 'authenticated'),
@@ -33,6 +42,7 @@ values
 ('00000000-0000-0000-0000-00000000000c', 'carol@example.org', 'authenticated', 'authenticated');
 
 grant execute on function pg_temp.act_as(uuid) to authenticated;
+grant execute on function pg_temp.test_webhook() to authenticated;
 
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 
@@ -88,6 +98,8 @@ select throws_ok(
 
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 
+select public.set_slack_notifications((select org_id from ctx), 'copy', pg_temp.test_webhook());
+
 create temporary table backup on commit drop as
 select public.export_organization((select org_id from ctx)) as content;
 grant select on backup to authenticated;
@@ -136,6 +148,17 @@ select is(
     ),
     '{"entries": 2}'::jsonb,
     'an export writes one audit row with the number of entries released'
+);
+
+-- Only queued: the transaction is rolled back, so nothing reaches Slack.
+select is(
+    (
+        select array_agg(convert_from(queue.body, 'utf8')::jsonb ->> 'text')
+        from net.http_request_queue as queue
+        where queue.url = pg_temp.test_webhook()
+    ),
+    array['📦 alice@example.org downloaded a backup of 2 passwords of Treasury'],
+    'an export is announced in Slack, even where only copies are'
 );
 
 select is(

@@ -189,7 +189,9 @@ audit log is not in it.
   may use it. Titles, usernames, websites and member emails are readable: keep the file where
   only owners can reach it.
 - Only an owner can download it, because it releases every ciphertext at once, past the limit
-  on secrets opened per minute. Each download is a line in the audit log.
+  on secrets opened per minute. Each download is a line in the audit log, listed with the
+  passwords opened, and is announced in Slack when notifications are on, whichever setting is
+  chosen.
 
 ### Restoring
 
@@ -197,12 +199,24 @@ On the same page, choose a backup file. The entries of the file that no longer e
 back as they were, each with a line in the audit log. An entry that still exists is never
 changed: to return one to the state of a backup, delete it first.
 
+A large backup is sent in several parts. If a restore stops halfway, start it again: what is
+already back is left as it is.
+
+The page asks for a confirmation before restoring the backup of another organization, since
+its passwords become readable by the members of the one they are restored into.
+
 When the database itself is lost:
 
 1. Create a new project as in "2. Supabase" above and point the application at it. Keep the
    same KMS key: the backup cannot be opened with another one.
-2. Each owner signs in, creates their organization again and restores its file there.
-3. Add the members again. Choosing the file on the Backup page lists who they were.
+2. Each owner signs in and creates their organization again.
+3. If the organization had its own KMS key, set `organizations.kms_key_name` again in SQL
+   before anything else. The restored entries keep their key either way, but new ones would
+   be encrypted with the default key. The Backup page says so when the file names a key that
+   the organization does not use.
+4. Each owner restores the file of their organization there. The page asks to confirm, since
+   the new organization is not the one the backup was made from.
+5. Add the members again. Choosing the file on the Backup page lists who they were.
 
 ## Access model
 
@@ -239,6 +253,9 @@ The message names the member, the entry and the field, never the secret.
   it, whatever they call.
 - **Only when the Copy button is used**: quieter, and not a control. A reveal returns the same
   secret, so a member who wants no message reveals and copies by hand.
+
+With either setting, a backup downloaded by an owner is announced too: it releases every
+ciphertext of the organization at once.
 
 The message is queued when the reveal commits and posted a moment later; if Slack is
 unreachable the reveal still succeeds and the audit log remains the record. Settings shows
