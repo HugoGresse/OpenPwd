@@ -22,28 +22,67 @@
 			passwordRoutes.some((prefix) => page.route.id?.startsWith(prefix) === true));
 </script>
 
-<div class="spread">
-	<div>
-		<a href={resolve('/(app)')}>Organizations</a>
+<header class="org-head">
+	<a class="back" href={resolve('/(app)')}>← All organizations</a>
+	<div class="title">
 		<h1>{data.organization.name}</h1>
+		<span class="badge">{data.role}</span>
 	</div>
-	<span class="badge">{data.role}</span>
-</div>
-
-<nav class="tabs" aria-label="Organization sections">
-	{#each visibleSections as section (section.route)}
-		<a
-			class="tab"
-			href={resolve(section.route, { orgId: data.organization.id })}
-			aria-current={isCurrent(section.route) ? 'page' : undefined}
-		>
-			{section.label}
-		</a>
-	{/each}
-</nav>
+	<nav class="tabs" aria-label="Organization sections">
+		{#each visibleSections as section (section.route)}
+			<a
+				class="tab"
+				href={resolve(section.route, { orgId: data.organization.id })}
+				aria-current={isCurrent(section.route) ? 'page' : undefined}
+			>
+				{section.label}
+			</a>
+		{/each}
+	</nav>
+</header>
 
 <!-- Kit reuses a page component when only its parameters change. A fresh one per address keeps
      an unlocked note or a revealed password from following the member to another entry. -->
 {#key page.url.pathname}
 	{@render children()}
 {/key}
+
+<style>
+	.org-head {
+		display: grid;
+		gap: 18px;
+		padding-bottom: 24px;
+		border-bottom: var(--line);
+	}
+
+	.back {
+		width: fit-content;
+		color: var(--ink-soft);
+		font-size: 13px;
+		font-weight: 700;
+		letter-spacing: 0.08em;
+		text-decoration: none;
+		text-transform: uppercase;
+	}
+
+	.back:hover {
+		color: var(--red);
+	}
+
+	.title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-start;
+		gap: 14px;
+	}
+
+	.title h1 {
+		overflow-wrap: anywhere;
+		color: var(--ink);
+		text-shadow: 4px 4px 0 var(--sun-gold);
+	}
+
+	.title .badge {
+		margin-top: 8px;
+	}
+</style>

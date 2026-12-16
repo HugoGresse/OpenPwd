@@ -76,7 +76,11 @@ const authenticate: Handle = async ({ event, resolve }) => {
 
 const secureHeaders: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
+	// Site icons are the one thing worth keeping: they hold no secret and every list shows them.
+	const cacheable =
+		event.url.pathname.startsWith('/favicons/') && response.headers.has('cache-control');
 	for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+		if (cacheable && name === 'cache-control') continue;
 		response.headers.set(name, value);
 	}
 	return response;

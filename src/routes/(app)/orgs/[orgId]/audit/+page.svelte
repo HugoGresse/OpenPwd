@@ -19,7 +19,8 @@
 	{#each filters as filter (filter.group)}
 		<a
 			class="btn btn-small"
-			class:btn-secondary={filter.group === data.group}
+			class:btn-ink={filter.group === data.group}
+			aria-current={filter.group === data.group ? 'page' : undefined}
 			href={resolve(`/(app)/orgs/[orgId]/audit?group=${filter.group}`, { orgId })}
 		>
 			{filter.label}

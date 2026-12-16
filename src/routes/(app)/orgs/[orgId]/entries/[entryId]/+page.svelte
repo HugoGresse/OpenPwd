@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { enhance } from '$app/forms';
+	import CopyButton from '#lib/components/CopyButton.svelte';
 	import SecretRow from '#lib/components/SecretRow.svelte';
+	import SiteIcon from '#lib/components/SiteIcon.svelte';
 	import { formatDate, safeExternalUrl } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
@@ -13,7 +15,10 @@
 </script>
 
 <div class="spread">
-	<h2>{entry.title}</h2>
+	<div class="named">
+		<SiteIcon url={entry.url} title={entry.title} size="large" />
+		<h2>{entry.title}</h2>
+	</div>
 	<div class="row">
 		<a
 			class="btn btn-small btn-secondary"
@@ -62,7 +67,15 @@
 			{/if}
 		</dd>
 		<dt class="muted">Username</dt>
-		<dd class="mono">{entry.username ?? '—'}</dd>
+		<dd class="user">
+			<span class="mono">{entry.username ?? '—'}</span>
+			{#if entry.username}
+				<CopyButton
+					source={{ kind: 'plain', value: entry.username }}
+					label="Copy username of {entry.title}"
+				/>
+			{/if}
+		</dd>
 	</dl>
 
 	<SecretRow entryId={entry.id} field="password" label="Password" />
@@ -92,6 +105,32 @@
 </section>
 
 <style>
+	.named {
+		display: flex;
+		align-items: center;
+		gap: 18px;
+		min-width: 0;
+	}
+
+	.named h2 {
+		font-size: clamp(32px, 5vw, 48px);
+		overflow-wrap: anywhere;
+	}
+
+	.user {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 12px;
+	}
+
+	.plain dt {
+		font-size: 12px;
+		font-weight: 700;
+		letter-spacing: 0.1em;
+		text-transform: uppercase;
+	}
+
 	.plain {
 		display: grid;
 		grid-template-columns: 160px minmax(0, 1fr);
@@ -105,8 +144,8 @@
 	}
 
 	section .plain:first-child:not(:last-child) {
-		padding-bottom: 12px;
-		border-bottom: 1px solid var(--border);
+		padding-bottom: 14px;
+		border-bottom: var(--line-soft);
 	}
 
 	@media (max-width: 639px) {

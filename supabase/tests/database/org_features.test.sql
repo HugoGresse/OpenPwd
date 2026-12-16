@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(34);
+select plan(37);
 
 insert into private.instance_settings (key, value)
 values
@@ -70,6 +70,18 @@ as $$
     from net.http_request_queue
     where url = pg_temp.test_webhook()
     order by id;
+$$;
+
+create function pg_temp.payload(p_position integer)
+returns jsonb
+language sql
+as $$
+    select convert_from(body, 'utf8')::jsonb
+    from net.http_request_queue
+    where url = pg_temp.test_webhook()
+    order by id
+    offset p_position - 1
+    limit 1;
 $$;
 
 insert into auth.users (id, email, aud, role)
@@ -313,8 +325,14 @@ select is(
 
 select is(
     (select min(message) from pg_temp.queued_messages() as message),
-    '🔑 bob@example.org copied password of “&lt;!channel&gt; &amp; co” in Everyone',
-    'the message names who, what and where, and cannot mention a channel through a title'
+    '🔑 &lt;!channel&gt; &amp; co · bob@example.org copied password in Everyone',
+    'the message names the entry first, then who, what and where, and cannot mention a channel'
+);
+
+select is(
+    pg_temp.payload(1) #> '{blocks,0,elements,0,elements,1}',
+    '{"type": "text", "text": "<!channel> & co", "style": {"bold": true}}'::jsonb,
+    'the entry title leads the message in bold, as rich text that cannot mention or format'
 );
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
@@ -387,6 +405,12 @@ select is(
 );
 
 select is(
+    pg_temp.payload(2) #>> '{blocks,0,elements,0,elements,-1,text}' ~ '.[\n\r]',
+    false,
+    'nor in the rich text, whose only line break is the one before who opened the entry'
+);
+
+select is(
     (
         select bool_and(convert_from(queue.body, 'utf8')::jsonb -> 'mrkdwn' = 'false'::jsonb)
         from net.http_request_queue as queue
@@ -413,6 +437,34 @@ select is(
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
 
+select public.create_entry(
+    '00000000-0000-0000-0000-0000000000d2',
+    (select open_org from ctx),
+    'Bank', null, 'treasurer@example.org', array[]::text [], false, 'cipher'
+);
+
+select ciphertext
+from public.reveal_entry('00000000-0000-0000-0000-0000000000d2', 'secret.view', 'password');
+
+select pg_temp.act_as_admin();
+
+select is(
+    pg_temp.payload(4) #> '{blocks,0,elements,0,elements}',
+    jsonb_build_array(
+        '{"type": "text", "text": "🔑 "}'::jsonb,
+        '{"type": "text", "text": "Bank", "style": {"bold": true}}'::jsonb,
+        '{"type": "text", "text": "  treasurer@example.org"}'::jsonb,
+        jsonb_build_object(
+            'type', 'text',
+            'text', chr(10) || 'alice@example.org revealed password · Everyone',
+            'style', jsonb_build_object('italic', true)
+        )
+    ),
+    'the message reads: the entry in bold, its username, then who opened it and where'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
 select lives_ok(
     $$select public.test_slack_notifications((select open_org from ctx))$$,
     'an owner can send a test message'
@@ -434,7 +486,7 @@ select pg_temp.act_as_admin();
 
 select is(
     (select count(*)::integer from pg_temp.queued_messages()),
-    4,
+    5,
     'nothing is queued once notifications are off'
 );
 
