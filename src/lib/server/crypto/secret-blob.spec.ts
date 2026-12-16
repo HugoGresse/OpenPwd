@@ -15,12 +15,24 @@ const blob: SecretBlob = {
 	fields: [
 		{ label: 'PIN', value: '1234' },
 		{ label: 'Recovery code', value: 'abcd-efgh' }
-	]
+	],
+	totp: ''
 };
 
 describe('secret blob', () => {
 	it('survives a serialise and parse round trip, including non-ASCII characters', () => {
 		expect(parseBlob(serializeBlob(blob))).toEqual(blob);
+	});
+
+	it('reads a blob written before 2FA keys existed as having none', () => {
+		const old = new TextEncoder().encode(JSON.stringify({ password: 'p', note: '', fields: [] }));
+		expect(parseBlob(old).totp).toBe('');
+	});
+
+	it('names the 2FA code in the audit log, never its key', () => {
+		const selector = parseSelector('totp');
+		expect(selector).toEqual({ kind: 'totp' });
+		if (selector) expect(describeSelector(selector, [])).toBe('2FA code');
 	});
 
 	it('rejects a blob whose shape is wrong', () => {

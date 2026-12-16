@@ -10,11 +10,19 @@
 		/** Says what is copied, for screen readers and the tooltip: "Copy password of Mailchimp". */
 		label: string;
 		text?: string;
+		/** What to tell the member once a secret is copied. */
+		copiedMessage?: string;
 		/** Called after every attempt, with what to tell the member. */
 		ondone?: (outcome: { ok: boolean; message: string }) => void;
 	}
 
-	let { source, label, text = 'Copy', ondone }: Props = $props();
+	let {
+		source,
+		label,
+		text = 'Copy',
+		copiedMessage = 'Password copied. The clipboard is emptied in 30 seconds.',
+		ondone
+	}: Props = $props();
 
 	let phase = $state<'idle' | 'busy' | 'done' | 'failed'>('idle');
 	let resetTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,7 +45,7 @@
 		const result = await copySecret(source.entryId, source.field);
 		if (result.ok) {
 			settle('done');
-			ondone?.({ ok: true, message: 'Password copied. The clipboard is emptied in 30 seconds.' });
+			ondone?.({ ok: true, message: copiedMessage });
 		} else if (result.message) {
 			settle('failed');
 			ondone?.({ ok: false, message: result.message });

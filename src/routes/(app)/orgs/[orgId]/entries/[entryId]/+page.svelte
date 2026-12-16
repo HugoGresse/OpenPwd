@@ -4,6 +4,7 @@
 	import CopyButton from '#lib/components/CopyButton.svelte';
 	import SecretRow from '#lib/components/SecretRow.svelte';
 	import SiteIcon from '#lib/components/SiteIcon.svelte';
+	import TotpRow from '#lib/components/TotpRow.svelte';
 	import { formatDate, safeExternalUrl } from '#lib/format.ts';
 	import type { PageProps } from './$types';
 
@@ -79,6 +80,9 @@
 	</dl>
 
 	<SecretRow entryId={entry.id} field="password" label="Password" />
+	{#if entry.has_totp}
+		<TotpRow entryId={entry.id} />
+	{/if}
 	{#each entry.field_labels as label, index (index)}
 		<SecretRow entryId={entry.id} field="field:{index}" {label} multiline />
 	{/each}

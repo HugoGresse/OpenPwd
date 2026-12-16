@@ -38,6 +38,10 @@
 - **Copy from the list.** Every row has a copy button for the username and one for the
   password, so the common case never needs a click into the entry. A copied password is wiped
   from the clipboard after 30 seconds.
+- **Two-factor codes.** An entry can hold the 2FA key of a shared account: paste the key or
+  the `otpauth://` link, or scan the setup QR code (pick an image, paste a screenshot, or use
+  the phone's camera). OpenPwd then shows and copies the 6-digit code; the key itself is never
+  sent back to a browser.
 - **Site icons.** Each entry shows the icon of its website, fetched and cached by the server,
   or its initial when the site has none.
 - **Nothing secret on the server.** Secrets are encrypted by Google Cloud KMS, and the server
@@ -110,6 +114,12 @@ for encryption.
 - **Database**: the browser never talks to Supabase. The server acts as the member, so
   row-level security applies to every query, and API roles can only read: all writes go
   through audited SQL functions.
+- **2FA keys**: a 2FA (TOTP) key is encrypted with the password, in the same blob. The server
+  decrypts it only to compute the current code and returns that code alone, so a member can
+  use the codes without ever holding the key; each code shown or copied is audited as
+  `2FA code`, like a password. Anyone who can open the entry gets both factors: keep 2FA keys
+  in organizations as small as the accounts they protect. QR codes are read in the browser and
+  the image is never uploaded.
 - **Site icons**: the icon next to each entry is fetched by the server, never by the browser
   (the page's CSP only loads images from its own origin). The server asks DuckDuckGo's icon
   service for the site's host name and keeps the answer for a day: DuckDuckGo learns which
@@ -256,7 +266,8 @@ Each organization has an **Import** page with two ways in:
 
 - **A table**: paste a table copied from a document or spreadsheet (or CSV text), check the
   preview, import. Columns in order are title, website, username, password, note; with a
-  header row the order is free and any other column becomes a secret field.
+  header row the order is free, a `2FA` (or `TOTP`, `otpauth`) column sets up two-factor
+  codes from a key or `otpauth://` link, and any other column becomes a secret field.
 - **Free text**: paste notes as they are, one password per paragraph or per line. Labelled
   lines (`login: …`, `mot de passe : …`) are read as such and the rest is guessed from what it
   looks like, then every entry is shown in an editable form to correct before importing. A

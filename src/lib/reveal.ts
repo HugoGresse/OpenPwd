@@ -1,7 +1,8 @@
 import { scheduleClipboardClear } from './clipboard';
 
 export type RevealPurpose = 'view' | 'copy';
-export type RevealResult = { ok: true; value: string } | { ok: false; message?: string };
+export type RevealResult =
+	{ ok: true; value: string; validFor?: number; period?: number } | { ok: false; message?: string };
 
 /**
  * Asks the server for one secret of an entry. The server writes the audit row before it
@@ -19,7 +20,13 @@ export async function requestSecret(
 			headers: { 'content-type': 'application/json' },
 			body: JSON.stringify({ field, purpose })
 		});
-		const body = (await response.json()) as { value?: string; code?: string; message?: string };
+		const body = (await response.json()) as {
+			value?: string;
+			validFor?: number;
+			period?: number;
+			code?: string;
+			message?: string;
+		};
 		if (body.code === 'reauth_required') {
 			window.location.assign(`/auth/google?next=${encodeURIComponent(window.location.pathname)}`);
 			return { ok: false };
@@ -27,7 +34,7 @@ export async function requestSecret(
 		if (!response.ok || body.value === undefined) {
 			return { ok: false, message: body.message ?? 'Could not open this secret.' };
 		}
-		return { ok: true, value: body.value };
+		return { ok: true, value: body.value, validFor: body.validFor, period: body.period };
 	} catch {
 		return { ok: false, message: 'Network error. Nothing was copied.' };
 	}

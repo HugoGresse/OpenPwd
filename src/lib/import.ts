@@ -1,3 +1,4 @@
+import { looksLikeTotp, parseTotp } from './totp';
 import { isParsableUrl } from './url';
 
 export const MAX_IMPORT_ROWS = 200;
@@ -5,8 +6,10 @@ export const MAX_IMPORT_ROWS = 200;
 const DELIMITERS = ['\t', ';', ','] as const;
 type Delimiter = (typeof DELIMITERS)[number];
 
-const CORE_COLUMNS = ['title', 'url', 'username', 'password', 'note'] as const;
+const CORE_COLUMNS = ['title', 'url', 'username', 'password', 'note', 'totp'] as const;
 export type CoreColumn = (typeof CORE_COLUMNS)[number];
+/** Without a header, columns are read in this order. A 2FA column needs its header. */
+const POSITIONAL_COLUMNS: readonly CoreColumn[] = CORE_COLUMNS.slice(0, 5);
 
 const HEADER_ALIASES: Record<CoreColumn, readonly string[]> = {
 	title: ['title', 'name', 'service', 'titre', 'nom'],
@@ -29,7 +32,19 @@ const HEADER_ALIASES: Record<CoreColumn, readonly string[]> = {
 		'compte'
 	],
 	password: ['password', 'pass', 'pwd', 'mot de passe', 'mdp'],
-	note: ['note', 'notes', 'comment', 'comments', 'remarque', 'commentaire']
+	note: ['note', 'notes', 'comment', 'comments', 'remarque', 'commentaire'],
+	totp: [
+		'2fa',
+		'totp',
+		'otp',
+		'otpauth',
+		'mfa',
+		'a2f',
+		'2fa key',
+		'clé 2fa',
+		'cle 2fa',
+		'2fa secret'
+	]
 };
 
 export interface ImportRow {
@@ -39,6 +54,8 @@ export interface ImportRow {
 	username: string;
 	password: string;
 	note: string;
+	/** A 2FA key or `otpauth://` link, '' for none. */
+	totp: string;
 	fields: { label: string; value: string }[];
 	problem?: string;
 }
@@ -158,16 +175,22 @@ function toRow(cells: string[], header: Header | undefined, line: number): Impor
 		username: '',
 		password: '',
 		note: '',
+		totp: '',
 		fields: []
 	};
 	const extraNotes: string[] = [];
 
 	cells.forEach((cell, index) => {
 		const name = header?.names[index]?.trim();
-		const column = header ? header.columns[index] : CORE_COLUMNS[index];
+		const column = header ? header.columns[index] : POSITIONAL_COLUMNS[index];
 		// Passwords are kept byte for byte: a leading or trailing space may be part of one.
 		if (column === 'password') row.password = cell;
-		else if (column) row[column] = cell.trim();
+		// A 2FA column often holds words about 2FA ("Google Authenticator", "SMS"): only a real
+		// key or link sets up codes, anything else stays readable as a secret field.
+		else if (column === 'totp') {
+			if (looksLikeTotp(cell) && parseTotp(cell).ok) row.totp = cell.trim();
+			else if (cell.trim() !== '') row.fields.push({ label: name || '2FA', value: cell });
+		} else if (column) row[column] = cell.trim();
 		else if (cell.trim() === '') return;
 		else if (name) row.fields.push({ label: name, value: cell });
 		else extraNotes.push(cell.trim());

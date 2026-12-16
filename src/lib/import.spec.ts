@@ -85,9 +85,35 @@ describe('parseImport', () => {
 				username: 'treasurer',
 				password: ' s3cret ',
 				note: 'Ask first\nsurplus',
+				totp: '',
 				fields: []
 			}
 		]);
+	});
+
+	it('reads a 2FA column by its header, and keeps anything else in it as a secret field', () => {
+		const preview = parseImport(
+			[
+				'Nom\tMot de passe\t2FA',
+				'GitHub\tpw\totpauth://totp/GitHub:bot?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
+				'Gmail\tpw\tGoogle Authenticator',
+				'Bank\tpw\tSMS',
+				'Steam\tpw\totpauth://totp/Steam:me?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&digits=5',
+				'Mail\tpw\totpauth://totp/50% off:bob?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP'
+			].join('\n')
+		);
+
+		expect(preview.rows[0]).toMatchObject({ title: 'GitHub', fields: [] });
+		expect(preview.rows[0]?.totp).toContain('otpauth://totp/');
+		expect(preview.rows[1]).toMatchObject({
+			totp: '',
+			fields: [{ label: '2FA', value: 'Google Authenticator' }]
+		});
+		expect(preview.rows[2]).toMatchObject({ totp: '', fields: [{ label: '2FA', value: 'SMS' }] });
+		expect(preview.rows[3]?.totp).toBe('');
+		expect(preview.rows[3]?.fields[0]?.label).toBe('2FA');
+		expect(preview.rows[4]?.totp).toContain('otpauth://');
+		expect(preview.rows.every((row) => row.problem === undefined)).toBe(true);
 	});
 
 	it('maps columns by header in any order, in English or French', () => {

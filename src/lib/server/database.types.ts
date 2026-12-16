@@ -45,14 +45,14 @@ isOneToOne: false
                   ]
                 },"entries": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"field_labels": (string)[],"has_note": boolean,"id": string,"kms_key_name": string | null,"last_accessed_at": string | null,"last_accessed_by": string | null,"org_id": string,"secret_ciphertext": string,"secret_version": number,"title": string,"updated_at": string,"updated_by": string | null,"url": string | null,"username": string | null
+                    "created_at": string,"created_by": string | null,"field_labels": (string)[],"has_note": boolean,"has_totp": boolean,"id": string,"kms_key_name": string | null,"last_accessed_at": string | null,"last_accessed_by": string | null,"org_id": string,"secret_ciphertext": string,"secret_version": number,"title": string,"updated_at": string,"updated_by": string | null,"url": string | null,"username": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"id": string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id": string,"secret_ciphertext": string,"secret_version"?: number,"title": string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"has_totp"?: boolean,"id": string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id": string,"secret_ciphertext": string,"secret_version"?: number,"title": string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"id"?: string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id"?: string,"secret_ciphertext"?: string,"secret_version"?: number,"title"?: string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"has_totp"?: boolean,"id"?: string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id"?: string,"secret_ciphertext"?: string,"secret_version"?: number,"title"?: string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
                   }
                   Relationships: [
                     {
@@ -209,7 +209,7 @@ isOneToOne: false
 { Args: { "p_email": string,"p_org_id": string,"p_role": Database["public"]['Enums']["org_role"] }; Returns: string
                            },
 "create_entry":
-{ Args: { "p_ciphertext": string,"p_entry_id": string,"p_field_labels": (string)[],"p_has_note": boolean,"p_key_name"?: string,"p_org_id": string,"p_title": string,"p_url": string,"p_username": string }; Returns: undefined
+{ Args: { "p_ciphertext": string,"p_entry_id": string,"p_field_labels": (string)[],"p_has_note": boolean,"p_has_totp"?: boolean,"p_key_name"?: string,"p_org_id": string,"p_title": string,"p_url": string,"p_username": string }; Returns: undefined
                            },
 "create_organization":
 { Args: { "p_auto_join"?: boolean,"p_name": string }; Returns: string
@@ -255,7 +255,7 @@ isOneToOne: false
 { Args: { "p_org_id": string }; Returns: undefined
                            },
 "update_entry":
-{ Args: { "p_ciphertext": string,"p_entry_id": string,"p_field_labels": (string)[],"p_has_note": boolean,"p_key_name"?: string,"p_secret_version": number,"p_title": string,"p_url": string,"p_username": string }; Returns: undefined
+{ Args: { "p_ciphertext": string,"p_entry_id": string,"p_field_labels": (string)[],"p_has_note": boolean,"p_has_totp"?: boolean,"p_key_name"?: string,"p_secret_version": number,"p_title": string,"p_url": string,"p_username": string }; Returns: undefined
                            }
           }
           Enums: {

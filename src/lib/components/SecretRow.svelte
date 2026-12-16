@@ -30,6 +30,7 @@
 		if (revealed !== undefined) return hide();
 		busy = true;
 		status = undefined;
+		clearTimeout(statusTimer);
 		const result = await requestSecret(entryId, field, 'view');
 		busy = false;
 		if (!result.ok) {
@@ -44,6 +45,7 @@
 	async function copy() {
 		busy = true;
 		status = undefined;
+		clearTimeout(statusTimer);
 		const result = await copySecret(entryId, field);
 		busy = false;
 		if (!result.ok) {

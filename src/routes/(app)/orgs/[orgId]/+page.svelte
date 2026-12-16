@@ -111,6 +111,15 @@
 						label="Copy password of {entry.title}"
 						ondone={afterSecretCopy}
 					/>
+					{#if entry.has_totp}
+						<CopyButton
+							source={{ kind: 'secret', entryId: entry.id, field: 'totp' }}
+							label="Copy the 2FA code of {entry.title}"
+							text="2FA"
+							copiedMessage="2FA code copied. It works for a few seconds only: paste it now."
+							ondone={afterSecretCopy}
+						/>
+					{/if}
 				</div>
 				<span class="when">
 					<span class="when-label">Last opened</span>
@@ -120,8 +129,8 @@
 		{/each}
 	</ul>
 	<p class="muted footnote">
-		Copying a password is recorded in the audit log, like revealing it. Usernames are not secrets:
-		copying one records nothing.
+		Copying a password or a 2FA code is recorded in the audit log, like revealing it. Usernames are
+		not secrets: copying one records nothing.
 	</p>
 {/if}
 
@@ -193,7 +202,7 @@
 	.legend,
 	.entry {
 		display: grid;
-		grid-template-columns: 46px minmax(0, 1.3fr) minmax(0, 1.4fr) minmax(0, 1fr) 150px;
+		grid-template-columns: 46px minmax(0, 1.2fr) minmax(0, 1.3fr) minmax(0, 1.25fr) 130px;
 		align-items: center;
 		gap: 20px;
 	}
@@ -274,6 +283,12 @@
 		align-items: center;
 		gap: 10px;
 		min-width: 0;
+	}
+
+	/* Password, copy and 2FA buttons: they wrap rather than run over the date column. */
+	.cell.pass {
+		flex-wrap: wrap;
+		row-gap: 6px;
 	}
 
 	.value {

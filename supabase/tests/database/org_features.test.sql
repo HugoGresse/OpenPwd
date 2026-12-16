@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(37);
+select plan(41);
 
 insert into private.instance_settings (key, value)
 values
@@ -498,6 +498,71 @@ select is(
     ),
     3,
     'the audit log keeps every copy, notified or not'
+);
+
+-- 2FA: the database only knows whether an entry has a key, and the previous application
+-- version, which never names the flag, keeps working.
+select is(
+    (
+        select has_totp
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000d2'
+    ),
+    false,
+    'an entry created without naming the 2FA flag has none'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
+select public.create_entry(
+    '00000000-0000-0000-0000-0000000000d3',
+    (select open_org from ctx),
+    'GitHub', null, 'bot', array[]::text [], false, 'cipher', null, true
+);
+
+select public.update_entry(
+    '00000000-0000-0000-0000-0000000000d2',
+    'Bank', null, 'treasurer@example.org', array[]::text [], false, 'cipher-2', 2, null, true
+);
+
+select pg_temp.act_as_admin();
+
+select is(
+    (
+        select array_agg(title order by title)
+        from public.entries
+        where
+            has_totp
+            and id in ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000d3')
+    ),
+    array['Bank', 'GitHub'],
+    'creating or editing an entry records that it has a 2FA key'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1');
+
+select is(
+    (
+        select has_totp
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000d3'
+    ),
+    true,
+    'members can see that an entry has a 2FA key, to offer its code'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
+
+-- The previous application version calls update_entry without the flag and would save the
+-- entry without its key: it must reload instead of deleting the key.
+select throws_ok(
+    $$select public.update_entry(
+        '00000000-0000-0000-0000-0000000000d3',
+        'GitHub', null, 'bot', array[]::text [], false, 'cipher-2', 2
+    )$$,
+    'P0001',
+    'version_conflict',
+    'an application that does not know about 2FA keys cannot save over an entry that has one'
 );
 
 select finish();

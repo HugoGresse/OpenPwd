@@ -37,9 +37,9 @@ export const POST: RequestHandler = async (event) => {
 		const selector = parseSelector(body.output.field);
 		if (!selector) return refuse(400, 'invalid_request', 'The request is not valid.');
 
-		const value = await revealSecret(services, entryId, selector, `secret.${body.output.purpose}`);
-		if (value === undefined) return refuse(404, 'not_found', 'Not found.');
-		return json({ value });
+		const secret = await revealSecret(services, entryId, selector, `secret.${body.output.purpose}`);
+		if (secret === undefined) return refuse(404, 'not_found', 'Not found.');
+		return json(secret);
 	} catch (error) {
 		const failure = toFailure(error);
 		if (failure.status >= 500) console.error('reveal failed', { entryId, error });

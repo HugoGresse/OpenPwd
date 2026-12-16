@@ -108,7 +108,8 @@
 		<p class="muted">
 			Copy the table from your document or spreadsheet and paste it below, one password per row.
 			Columns in order: title, website, username, password, note. With a header row (Title, URL,
-			Username, Password, Note) the order is free and any other column becomes a secret field. Up to {MAX_IMPORT_ROWS}
+			Username, Password, Note) the order is free, a 2FA column holding a key or an otpauth:// link
+			sets up two-factor codes, and any other column becomes a secret field. Up to {MAX_IMPORT_ROWS}
 			rows at a time.
 		</p>
 		<label>
@@ -146,7 +147,7 @@
 								<td>{row.title || '—'}</td>
 								<td class="muted">{row.url || '—'}</td>
 								<td class="muted">{row.username || '—'}</td>
-								<td class="mono">{row.password ? '••••••' : '—'}</td>
+								<td class="mono">{row.password ? '••••••' : '—'}{row.totp ? ' + 2FA' : ''}</td>
 								<td class="muted">
 									{[...row.fields.map((field) => field.label), ...(row.note ? ['note'] : [])].join(
 										', '

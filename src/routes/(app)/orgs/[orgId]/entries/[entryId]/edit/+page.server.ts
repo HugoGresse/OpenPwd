@@ -11,7 +11,7 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 
 	const { data: entry, error: queryError } = await locals.supabase
 		.from('entries')
-		.select('id, title, url, username, secret_version, has_note, field_labels')
+		.select('id, title, url, username, secret_version, has_note, has_totp, field_labels')
 		.eq('id', params.entryId)
 		.eq('org_id', params.orgId)
 		.maybeSingle();
@@ -25,7 +25,8 @@ export const load: PageServerLoad = async ({ params, locals }) => {
 			url: entry.url ?? '',
 			username: entry.username ?? '',
 			version: entry.secret_version,
-			hasSecrets: entry.has_note || entry.field_labels.length > 0
+			hasSecrets: entry.has_note || entry.field_labels.length > 0,
+			hasTotp: entry.has_totp
 		}
 	};
 };

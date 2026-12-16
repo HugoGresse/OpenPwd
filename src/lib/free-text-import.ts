@@ -85,7 +85,12 @@ function setPassword(entry: FreeTextEntry, label: string, value: string): void {
 	}
 }
 
-function setColumn(entry: FreeTextEntry, column: CoreColumn, label: string, value: string): void {
+function setColumn(
+	entry: FreeTextEntry,
+	column: Exclude<CoreColumn, 'totp'>,
+	label: string,
+	value: string
+): void {
 	if (value === '') return;
 	if (column === 'note') addNote(entry, value);
 	else if (column === 'password') setPassword(entry, label, value);
@@ -98,7 +103,9 @@ function readLine(entry: FreeTextEntry, rawLine: string, isFirst: boolean): void
 	const labelled = LABELLED.exec(line);
 	const label = labelled?.[1]?.trim() ?? '';
 	const value = labelled?.[3]?.trim() ?? '';
-	const column = coreColumnOf(label);
+	// Free text never sets up 2FA codes: a "2FA:" line, or an otpauth:// link, is read as before.
+	const known = coreColumnOf(label);
+	const column = known === 'totp' ? undefined : known;
 	// "https://x" and a password such as "Sup3r:Pass" hold a colon without naming a field: an
 	// unknown name only counts when it reads like one and a space or the line end follows.
 	const namesField =

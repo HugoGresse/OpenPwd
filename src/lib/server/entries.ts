@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { ENTRY_LIMITS } from '../entry-limits';
+import { MAX_TOTP_LINK, parseTotp, toOtpauthUri } from '../totp';
 import type { SecretCipher } from './crypto/cipher';
 import {
 	buildAad,
@@ -13,6 +14,7 @@ import {
 } from './crypto/secret-blob';
 import { DomainError } from './failures';
 import { formText } from './forms';
+import { totpCode } from './totp-code';
 import type { AppSupabaseClient } from './supabase';
 
 export interface EntryServices {
@@ -22,6 +24,28 @@ export interface EntryServices {
 }
 
 const text = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
+
+/** What was pasted or scanned, stored as one canonical `otpauth://` link; '' for none. */
+const totpSchema = v.pipe(
+	v.string(),
+	v.trim(),
+	v.maxLength(2048),
+	v.rawTransform(({ dataset, addIssue, NEVER }) => {
+		if (dataset.value === '') return '';
+		const parsed = parseTotp(dataset.value);
+		if (!parsed.ok) {
+			addIssue({ message: parsed.message });
+			return NEVER;
+		}
+		// The stored form spells out every setting and encodes the names: it can be longer.
+		const link = toOtpauthUri(parsed.config);
+		if (link.length > MAX_TOTP_LINK) {
+			addIssue({ message: 'The 2FA link is too long: shorten the names in it.' });
+			return NEVER;
+		}
+		return link;
+	})
+);
 
 export const entryInputSchema = v.object({
 	title: v.pipe(text(ENTRY_LIMITS.title), v.minLength(1, 'A title is required.')),
@@ -40,7 +64,10 @@ export const entryInputSchema = v.object({
 			})
 		),
 		v.maxLength(ENTRY_LIMITS.fields)
-	)
+	),
+	/** On edit, '' keeps the stored key: like the password, it is never sent to the browser. */
+	totp: v.optional(totpSchema, ''),
+	removeTotp: v.optional(v.boolean(), false)
 });
 
 export type EntryInput = v.InferOutput<typeof entryInputSchema>;
@@ -54,6 +81,8 @@ export function readEntryForm(form: FormData): unknown {
 		username: formText(form, 'username'),
 		password: formText(form, 'password'),
 		note: formText(form, 'note'),
+		totp: formText(form, 'totp'),
+		removeTotp: form.get('removeTotp') === 'on',
 		fields: labels
 			.map((label, index) => ({ label, value: values[index] ?? '' }))
 			// Only a fully empty row is dropped: a value without a name must be refused, not lost.
@@ -64,7 +93,8 @@ export function readEntryForm(form: FormData): unknown {
 const toBlob = (input: EntryInput): SecretBlob => ({
 	password: input.password,
 	note: input.note,
-	fields: input.fields
+	fields: input.fields,
+	totp: input.removeTotp ? '' : input.totp
 });
 
 async function organizationKeyName(supabase: AppSupabaseClient, orgId: string) {
@@ -100,7 +130,8 @@ export async function createEntry(
 		p_field_labels: fieldLabelsOf(blob),
 		p_has_note: blob.note !== '',
 		p_ciphertext: ciphertext,
-		p_key_name: cipher.keyName ?? undefined
+		p_key_name: cipher.keyName ?? undefined,
+		p_has_totp: blob.totp !== ''
 	});
 	if (error) throw error;
 	return entryId;
@@ -140,12 +171,19 @@ async function openSecret(
 	return { blob: parseBlob(plaintext), version: data.version, keyName: data.key_name };
 }
 
+export interface RevealedSecret {
+	value: string;
+	/** For a 2FA code: seconds it stays valid, out of a period of `period` seconds. */
+	validFor?: number;
+	period?: number;
+}
+
 export async function revealSecret(
 	services: EntryServices,
 	entryId: string,
 	selector: SecretSelector,
 	action: 'secret.view' | 'secret.copy'
-): Promise<string | undefined> {
+): Promise<RevealedSecret | undefined> {
 	const { data: entry, error } = await services.supabase
 		.from('entries')
 		.select('field_labels')
@@ -156,7 +194,14 @@ export async function revealSecret(
 
 	const auditedField = describeSelector(selector, entry.field_labels);
 	const { blob } = await openSecret(services, entryId, action, auditedField);
-	return selectSecret(blob, selector);
+	if (selector.kind === 'totp') {
+		const parsed = parseTotp(blob.totp);
+		if (!parsed.ok) return undefined;
+		const { code, validFor } = totpCode(parsed.config);
+		return { value: code, validFor, period: parsed.config.period };
+	}
+	const value = selectSecret(blob, selector);
+	return value === undefined ? undefined : { value };
 }
 
 export interface EditableSecrets extends Pick<SecretBlob, 'note' | 'fields'> {
@@ -191,7 +236,8 @@ export async function updateEntry(
 	const blob: SecretBlob = {
 		password: input.password || current.blob.password,
 		note: replaceSecrets ? input.note : current.blob.note,
-		fields: replaceSecrets ? input.fields : current.blob.fields
+		fields: replaceSecrets ? input.fields : current.blob.fields,
+		totp: input.removeTotp ? '' : input.totp || current.blob.totp
 	};
 	const nextVersion = current.version + 1;
 	// The key the entry was read with: changing an organization's key applies to new entries.
@@ -207,7 +253,8 @@ export async function updateEntry(
 		p_has_note: blob.note !== '',
 		p_ciphertext: ciphertext,
 		p_secret_version: nextVersion,
-		p_key_name: cipher.keyName ?? undefined
+		p_key_name: cipher.keyName ?? undefined,
+		p_has_totp: blob.totp !== ''
 	});
 	if (error) throw error;
 }
