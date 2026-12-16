@@ -51,14 +51,13 @@
 	.org-head {
 		display: grid;
 		gap: 18px;
-		padding-bottom: 24px;
-		border-bottom: var(--line);
+		padding-bottom: 8px;
 	}
 
 	.back {
 		width: fit-content;
 		color: var(--ink-soft);
-		font-size: 13px;
+		font-size: 12px;
 		font-weight: 700;
 		letter-spacing: 0.08em;
 		text-decoration: none;
@@ -79,7 +78,6 @@
 	.title h1 {
 		overflow-wrap: anywhere;
 		color: var(--ink);
-		text-shadow: 4px 4px 0 var(--sun-gold);
 	}
 
 	.title .badge {

@@ -80,32 +80,25 @@
 		gap: 6px;
 		min-height: 32px;
 		padding: 5px 12px 5px 10px;
-		border: var(--line);
+		border: var(--line-strong);
 		border-radius: 999px;
 		background: var(--surface);
 		color: var(--ink);
 		font: inherit;
 		font-size: 11px;
-		font-weight: 800;
-		letter-spacing: 0.1em;
+		font-weight: 700;
+		letter-spacing: 0.08em;
 		text-transform: uppercase;
 		white-space: nowrap;
 		cursor: pointer;
-		box-shadow: 2px 2px 0 var(--ink);
 		transition:
-			transform 120ms var(--ease),
-			box-shadow 120ms var(--ease),
-			background-color 120ms;
+			box-shadow 150ms var(--ease),
+			background-color 150ms var(--ease),
+			color 150ms var(--ease);
 	}
 
 	.copy:hover {
-		transform: translate(-1px, -1px);
-		box-shadow: 3px 3px 0 var(--ink);
-	}
-
-	.copy:active {
-		transform: translate(2px, 2px);
-		box-shadow: 0 0 0 var(--ink);
+		box-shadow: 2px 2px 0 var(--ink);
 	}
 
 	.copy.secret {
@@ -120,7 +113,6 @@
 	.copy.done {
 		background: var(--sea);
 		color: #fff;
-		animation: bump 260ms var(--ease);
 	}
 
 	.copy.failed {
@@ -129,7 +121,7 @@
 	}
 
 	.copy:focus-visible {
-		outline: 3px solid var(--red);
+		outline: 3px solid var(--sun-gold);
 		outline-offset: 2px;
 	}
 
@@ -139,11 +131,5 @@
 		stroke-width: 2.2;
 		stroke-linecap: round;
 		stroke-linejoin: round;
-	}
-
-	@keyframes bump {
-		50% {
-			transform: scale(1.08);
-		}
 	}
 </style>

@@ -50,13 +50,13 @@
 		top: 0;
 		z-index: 100;
 		border-bottom: var(--line);
-		background: rgba(255, 244, 230, 0.92);
+		background: rgba(255, 246, 236, 0.88);
 		backdrop-filter: blur(10px);
 	}
 
 	.topbar::before {
 		display: block;
-		height: 6px;
+		height: 4px;
 		background: var(--sunset-x);
 		content: '';
 	}
@@ -80,14 +80,6 @@
 		color: var(--ink);
 	}
 
-	.brand:hover :global(svg) {
-		transform: rotate(-8deg) scale(1.06);
-	}
-
-	.brand :global(svg) {
-		transition: transform 200ms var(--ease);
-	}
-
 	.nav {
 		display: flex;
 		gap: 20px;
@@ -98,9 +90,9 @@
 		position: relative;
 		padding: 6px 0;
 		color: var(--ink);
-		font-size: 14px;
-		font-weight: 700;
-		letter-spacing: 0.1em;
+		font-size: 13px;
+		font-weight: 600;
+		letter-spacing: 0.08em;
 		text-decoration: none;
 		text-transform: uppercase;
 	}
@@ -110,8 +102,8 @@
 		right: 0;
 		bottom: 0;
 		left: 0;
-		height: 3px;
-		border-radius: 3px;
+		height: 2px;
+		border-radius: 2px;
 		background: var(--red);
 		content: '';
 		transform: scaleX(0);
@@ -140,7 +132,8 @@
 		border: var(--line);
 		border-radius: 50%;
 		background: var(--sunset);
-		font-weight: 800;
+		font-size: 14px;
+		font-weight: 700;
 	}
 
 	.email {

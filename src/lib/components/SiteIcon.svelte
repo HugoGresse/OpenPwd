@@ -40,7 +40,6 @@
 		border: var(--line);
 		border-radius: 12px;
 		background: var(--surface);
-		box-shadow: 2px 2px 0 var(--ink);
 		overflow: hidden;
 	}
 
@@ -65,7 +64,7 @@
 		background: var(--sunset);
 		font-size: 22px;
 		font-stretch: 75%;
-		font-weight: 800;
+		font-weight: 700;
 	}
 
 	.large .letter {

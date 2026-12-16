@@ -177,8 +177,7 @@
 		background: var(--ink);
 		color: var(--paper);
 		font-size: 12px;
-		font-weight: 800;
-		letter-spacing: normal;
+		font-weight: 600;
 		text-align: center;
 		transform: translateY(-50%);
 	}
@@ -202,9 +201,9 @@
 	.legend {
 		padding: 0 22px;
 		color: var(--ink-soft);
-		font-size: 11px;
-		font-weight: 800;
-		letter-spacing: 0.14em;
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 0.08em;
 		text-transform: uppercase;
 	}
 
@@ -216,21 +215,13 @@
 		background: var(--surface);
 		box-shadow: var(--lift);
 		transition:
-			transform 140ms var(--ease),
-			box-shadow 140ms var(--ease);
+			transform 180ms var(--ease),
+			box-shadow 180ms var(--ease);
 	}
 
 	.entry:hover {
+		box-shadow: var(--lift-hover);
 		transform: translate(-2px, -2px);
-		box-shadow: 6px 6px 0 var(--ink);
-	}
-
-	.entry:hover :global(.tile) {
-		transform: rotate(-6deg);
-	}
-
-	.entry :global(.tile) {
-		transition: transform 200ms var(--ease);
 	}
 
 	.what {
@@ -242,7 +233,7 @@
 	.title {
 		overflow: hidden;
 		color: var(--ink);
-		font-size: 17px;
+		font-size: 16px;
 		font-weight: 700;
 		text-decoration: none;
 		text-overflow: ellipsis;
@@ -331,19 +322,18 @@
 	.toast {
 		max-width: calc(100vw - 32px);
 		padding: 12px 22px;
-		border: var(--line);
 		border-radius: 999px;
 		background: var(--ink);
 		color: var(--paper);
 		font-weight: 600;
-		box-shadow: 4px 4px 0 var(--sun-gold);
+		box-shadow: 3px 3px 0 var(--sun-gold);
 		animation: rise 240ms var(--ease);
 	}
 
 	.toast.bad {
 		background: var(--red);
 		color: #fff;
-		box-shadow: 4px 4px 0 var(--ink);
+		box-shadow: 3px 3px 0 var(--ink);
 	}
 
 	@keyframes rise {
@@ -378,10 +368,8 @@
 			height: auto;
 			margin-right: 6px;
 			clip-path: none;
-			font-size: 11px;
-			font-weight: 800;
-			letter-spacing: 0.12em;
-			text-transform: uppercase;
+			color: var(--ink-faint);
+			font-size: 13px;
 		}
 	}
 

@@ -109,13 +109,14 @@
 		position: relative;
 		display: grid;
 		gap: 8px;
-		padding: 26px 28px 22px;
+		padding: 26px 28px 20px;
 		border-bottom: var(--line);
+		border-radius: var(--radius) var(--radius) 0 0;
 		background: var(--sunset-x);
 	}
 
 	.head h2 {
-		font-size: 40px;
+		font-size: 34px;
 	}
 
 	.close {
@@ -131,7 +132,7 @@
 		background: var(--surface);
 		color: var(--ink);
 		font: inherit;
-		font-weight: 800;
+		font-weight: 700;
 		cursor: pointer;
 	}
 

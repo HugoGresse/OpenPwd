@@ -107,15 +107,16 @@
 		min-height: 54px;
 		padding: 14px 28px;
 		font-size: 15px;
-		box-shadow: 4px 4px 0 var(--sun-gold);
+		box-shadow: 3px 3px 0 var(--sun-gold);
 	}
 
 	.big:hover {
-		box-shadow: 6px 6px 0 var(--sun-gold);
+		background: var(--paper);
+		box-shadow: 4px 4px 0 var(--sun-gold);
 	}
 
 	.big:active {
-		box-shadow: 0 0 0 var(--sun-gold);
+		box-shadow: 1px 1px 0 var(--sun-gold);
 	}
 
 	/* The sun setting behind the title, cut by the same horizon lines as the logo. */
@@ -164,14 +165,14 @@
 		text-decoration: none;
 		box-shadow: var(--lift);
 		transition:
-			transform 160ms var(--ease),
-			box-shadow 160ms var(--ease);
+			transform 180ms var(--ease),
+			box-shadow 180ms var(--ease);
 	}
 
 	.org:hover {
 		color: var(--ink);
-		transform: translate(-3px, -3px);
-		box-shadow: 7px 7px 0 var(--ink);
+		box-shadow: var(--lift-hover);
+		transform: translate(-2px, -2px);
 	}
 
 	.mark {
@@ -183,13 +184,7 @@
 		border-radius: 16px;
 		font-size: 26px;
 		font-stretch: 75%;
-		font-weight: 800;
-		transform: rotate(-4deg);
-		transition: transform 200ms var(--ease);
-	}
-
-	.org:hover .mark {
-		transform: rotate(3deg) scale(1.05);
+		font-weight: 700;
 	}
 
 	.tone-gold .mark {
@@ -240,13 +235,15 @@
 	}
 
 	.arrow {
-		font-size: 28px;
-		font-weight: 800;
-		transition: transform 160ms var(--ease);
+		color: var(--ink);
+		font-size: 22px;
+		transition:
+			transform 180ms var(--ease),
+			color 180ms var(--ease);
 	}
 
 	.org:hover .arrow {
-		transform: translateX(4px);
+		transform: translateX(3px);
 		color: var(--red);
 	}
 

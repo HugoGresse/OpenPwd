@@ -333,10 +333,10 @@ another member to owner first.
 ## Design
 
 The interface takes the colours of the Sunny Tech conference, its sunset from gold to flamingo
-pink and the red of its footer, and prints them in one ink on warm paper: hard two-pixel
-borders, offset shadows instead of blurred ones, condensed poster capitals (Bricolage
-Grotesque) for anything that names a place, and JetBrains Mono for usernames. The logo is the
-setting sun cut by the horizon, with a keyhole in it. Fonts are bundled with the app
+pink and the red of its footer, and prints them in one ink on warm paper: fine ink outlines,
+small offset shadows instead of blurred ones, condensed poster capitals (Bricolage Grotesque)
+for titles, and JetBrains Mono for usernames. Nothing tilts or bounces. The logo is the setting
+sun cut by the horizon, with a keyhole in it. Fonts are bundled with the app
 (`@fontsource-variable`), so the browser loads nothing from another site. The tokens live at
 the top of [`src/app.css`](src/app.css).
 
