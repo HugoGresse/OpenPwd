@@ -3,10 +3,11 @@ import type { PageServerLoad } from './$types';
 
 const PAGE_SIZE = 50;
 const ACTION_GROUPS: Record<string, string> = {
-	secrets: 'secret.%',
 	entries: 'entry.%',
 	members: 'member.%'
 };
+// A backup releases every ciphertext at once: it belongs with the passwords opened.
+const SECRET_ACTIONS = ['secret.view', 'secret.copy', 'secret.edit', 'org.export'];
 
 export const load: PageServerLoad = async ({ locals, params, parent, url }) => {
 	const { canManage } = await parent();
@@ -24,7 +25,8 @@ export const load: PageServerLoad = async ({ locals, params, parent, url }) => {
 		.eq('org_id', params.orgId)
 		.order('id', { ascending: false })
 		.range(from, from + PAGE_SIZE - 1);
-	if (Object.hasOwn(ACTION_GROUPS, group)) query = query.like('action', ACTION_GROUPS[group]);
+	if (group === 'secrets') query = query.in('action', SECRET_ACTIONS);
+	else if (Object.hasOwn(ACTION_GROUPS, group)) query = query.like('action', ACTION_GROUPS[group]);
 
 	const { data, count, error: queryError } = await query;
 	if (queryError) throw queryError;

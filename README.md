@@ -110,7 +110,8 @@ for encryption.
   asks KMS to decrypt **as the signed-in member**, with that member's own Google access token,
   so Google decides who may decrypt (IAM on the key, normally granted to a Google group).
 - **Audit**: a ciphertext leaves the database only through `reveal_entry()`, which writes the
-  audit row in the same transaction. The `audit_log` table is append-only.
+  audit row in the same transaction, or in the backup an owner downloads, which is recorded the
+  same way. The `audit_log` table is append-only.
 - **Database**: the browser never talks to Supabase. The server acts as the member, so
   row-level security applies to every query, and API roles can only read: all writes go
   through audited SQL functions.
@@ -211,6 +212,14 @@ The application has no Google Cloud credentials of its own and must never be giv
 insert into private.instance_settings (key, value) values ('allowed_email_domain', '<domain>');
 ```
 
+6. Name the Google Cloud project of the KMS key the same way. The database then refuses an entry
+   under a key of any other project, except the project of the organization's own key: whoever
+   controls the key of an entry can read what members type into it later.
+
+```sql
+insert into private.instance_settings (key, value) values ('kms_project', '<p>');
+```
+
 Notes on the Free plan: a project with low activity for 7 days is paused, and there are no
 backups. Session time-boxing in the dashboard is a paid feature; OpenPwd enforces its own
 limit in the database, adjustable with the `max_session_minutes` setting (same table as the
@@ -243,9 +252,10 @@ and creates no preview deployment for pull requests.
   it.
 - **Rate limiting**: add a Vercel Firewall rate-limit rule on the whole site. A request with a
   forged but well-formed session cookie costs one call to Supabase Auth before it is refused.
-- **Backups**: the database is the only state. Use Supabase backups (paid plans) or a
-  scheduled encrypted `pg_dump`. A dump holds ciphertext only; it is useless without KMS, and
-  the KMS key is useless without the dump, so never delete the key.
+- **Backups**: the database is the only state, and the Free plan keeps no copy of it. The
+  owners of each organization download its backup from the application: see "Backups" below.
+  The secrets in a backup are ciphertext, useless without KMS, and the KMS key is useless
+  without the backup, so never delete the key.
 
 The host is part of what you trust: decrypted secrets pass through the function's memory each
 time a member opens one (see "A compromised application server" above).
@@ -281,6 +291,70 @@ connection) saves each entry once.
 After importing, delete the source document including its version history, and change the
 passwords it contained: everyone who could open the document still knows them.
 
+## Backups
+
+The application holds no database credential, so nothing can copy the database on a schedule.
+A backup is a file that an owner downloads from the **Backup** page of an organization, and it
+only exists if someone takes it: the page shows when the last one was taken, and a recurring
+reminder in the owners' calendar does the rest.
+
+The file holds every entry of the organization (title, website, username, and the secrets as
+KMS ciphertext, with their earlier versions), the list of its members and invites, its settings,
+and who was removed from it. The audit log and the Slack address are not in it.
+
+- The secrets in it can only be opened with the KMS key, by a member of the Google group that
+  may use it. Such a person can also open them outside OpenPwd, 2FA keys included, and only the
+  Cloud KMS logs record it. Titles, usernames, websites and member emails are readable: keep the file where
+  only owners can reach it.
+- Only an owner can download it, because it releases every ciphertext at once, past the limit
+  on secrets opened per minute. Each download is a line in the audit log, listed with the
+  passwords opened, and is announced in Slack when notifications are on, whichever setting is
+  chosen.
+- The page reads the file back before saving it, and names any password it could not restore.
+  "Last backup requested" is the time of the request: check that the file arrived.
+
+### Restoring
+
+On the same page, choose a backup file. The entries of the file that no longer exist are put
+back as they were, each with a line in the audit log. An entry that still exists is never
+changed: to return one to the state of a backup, delete it first. A restored entry shows the
+date of the restore instead of who edited or opened it before.
+
+A large backup is sent in several parts. A part that is refused does not stop the others, and
+the page names what was not restored. If a restore stops halfway, start it again: what is
+already back is left as it is.
+
+The page asks for a confirmation before restoring the backup of another organization, since
+its passwords become readable by the members of the one they are restored into. An entry lives
+in one organization only: one that another organization has, or had when you do not own it, is
+counted apart and not restored. Entries restored into the wrong organization must be deleted
+there before they can be restored into the right one.
+
+An entry under a KMS key of another Google Cloud project than `KMS_KEY_NAME`, or than the
+organization's own key, is refused.
+
+When the database itself is lost:
+
+1. Create a new project as in "2. Supabase" above. Keep the same KMS key: the backup cannot be
+   opened with another one.
+2. Add the new project's `https://<project>.supabase.co/auth/v1/callback` to the redirect URIs
+   of the OAuth client (see "1. Google Cloud"), or Google refuses every sign-in.
+3. Change `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` in Vercel, then run the `deploy` workflow
+   by hand: new variables only apply to a new deployment.
+4. **One** owner per organization signs in and creates it again. A second copy would take
+   entries away from the first.
+5. If the organization had its own KMS key, set `organizations.kms_key_name` again in SQL
+   before anything else. The restored entries keep their key either way, but new ones would
+   be encrypted with the default key. The Backup page says so when the file names a key that
+   the organization does not use.
+6. The same owner restores the file there. The page asks to confirm, since the new organization
+   is not the one the backup was made from.
+7. Choosing the file on the Backup page lists the members, the settings and the people who had
+   been removed. Add the members again, and paste the Slack address again in Settings: alerts are
+   off until then.
+8. Open the organization to everyone only if it was, and remove again those who had been
+   removed: the new database does not know them, and brings them back in.
+
 ## Access model
 
 | Role   | Passwords   | Members                   | Audit log |
@@ -297,10 +371,14 @@ again, only by adding them on the Members page. Joining is recorded in the audit
 opening a password still requires being in the Google group of the key. Any member can create
 such an organization, so the list shows who created each one.
 
+Owners alone can download and restore a backup.
+
 An organization can point at its own KMS key (`organizations.kms_key_name`, set in SQL); by
 default all organizations share `KMS_KEY_NAME`, and separation between them is enforced by the
 database. Each entry records the key that encrypted it and keeps it when edited, so changing
-either setting only applies to entries created afterwards. The exception is an entry written
+either setting only applies to entries created afterwards. If `kms_project` is set in
+`private.instance_settings`, a key of another project is only accepted when it is in the project
+of the organization's own key. The exception is an entry written
 on the default key before this was recorded: it follows `KMS_KEY_NAME` until its next edit.
 Never delete a key that still has entries.
 
@@ -324,6 +402,9 @@ members, and in a rich text element they are shown as written, so a title such a
 - **Only when the Copy button is used**: quieter, and not a control. A reveal returns the same
   secret, so a member who wants no message reveals and copies by hand.
 
+With either setting, a backup downloaded by an owner is announced too: it releases every
+ciphertext of the organization at once.
+
 The message is queued when the reveal commits and posted a moment later; if Slack is
 unreachable the reveal still succeeds and the audit log remains the record. Settings shows
 what Slack answered to the last message, and the test button waits for that answer: an
@@ -340,6 +421,9 @@ Remove the person from each organization on its Members page first. Deleting an 
 Supabase Auth is refused while it is still a member, so that no organization loses its last
 owner, or a member, without a line in the audit log. A sole owner cannot be removed: promote
 another member to owner first.
+
+Remove them from the Google group of the KMS key too. An owner may have kept a backup: while
+they are in the group, they can still open every secret in it. Change the passwords that matter.
 
 ## Design
 

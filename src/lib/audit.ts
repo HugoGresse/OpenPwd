@@ -1,3 +1,5 @@
+import { countOf } from './format';
+
 export interface AuditEvent {
 	action: string;
 	entry_title: string | null;
@@ -14,9 +16,18 @@ const text = (value: unknown): string =>
 
 const entryName = (event: AuditEvent) => `“${event.entry_title ?? 'deleted entry'}”`;
 
+const counted = (value: unknown, noun: string): string =>
+	typeof value === 'number' ? countOf(value, noun) : `? ${noun}s`;
+
+/** Earlier versions are secrets too, some still in use elsewhere: the log says they left. */
+const describeExport = (detail: Record<string, unknown>): string =>
+	`Downloaded a backup of ${counted(detail.entries, 'password')}` +
+	(detail.earlier_versions ? ` and ${counted(detail.earlier_versions, 'earlier version')}` : '');
+
 const DESCRIPTIONS: Record<string, (event: AuditEvent, detail: Record<string, unknown>) => string> =
 	{
 		'org.create': (_, detail) => `Created the organization ${text(detail.name)}`,
+		'org.export': (_, detail) => describeExport(detail),
 		'org.auto_join': (_, detail) =>
 			detail.enabled === true
 				? 'Opened the organization to everyone who signs in'
@@ -35,6 +46,7 @@ const DESCRIPTIONS: Record<string, (event: AuditEvent, detail: Record<string, un
 		'entry.create': (event) => `Created ${entryName(event)}`,
 		'entry.update': (event) => `Edited ${entryName(event)}`,
 		'entry.delete': (event) => `Deleted ${entryName(event)}`,
+		'entry.restore': (event) => `Restored ${entryName(event)} from a backup`,
 		'secret.view': (event, detail) => `Revealed ${text(detail.field)} of ${entryName(event)}`,
 		'secret.copy': (event, detail) => `Copied ${text(detail.field)} of ${entryName(event)}`,
 		'secret.edit': (event) => `Opened ${entryName(event)} for editing`

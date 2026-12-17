@@ -9,6 +9,7 @@
 		{ route: '/(app)/orgs/[orgId]', label: 'Passwords', roles: ['owner', 'admin', 'member'] },
 		{ route: '/(app)/orgs/[orgId]/members', label: 'Members', roles: ['owner', 'admin', 'member'] },
 		{ route: '/(app)/orgs/[orgId]/audit', label: 'Audit log', roles: ['owner', 'admin'] },
+		{ route: '/(app)/orgs/[orgId]/backup', label: 'Backup', roles: ['owner'] },
 		{ route: '/(app)/orgs/[orgId]/settings', label: 'Settings', roles: ['owner'] }
 	] as const;
 
