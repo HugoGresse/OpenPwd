@@ -2,6 +2,7 @@
 	import { enhance } from '$app/forms';
 	import type { ResolvedPathname } from '$app/types';
 	import { generatePassword } from '#lib/format.ts';
+	import TotpInput from './TotpInput.svelte';
 
 	interface FieldValue {
 		label: string;
@@ -25,6 +26,7 @@
 			username: string;
 			version: number;
 			hasSecrets: boolean;
+			hasTotp: boolean;
 		};
 	}
 
@@ -144,6 +146,8 @@
 			</button>
 		</div>
 	</div>
+
+	<TotpInput configured={existing?.hasTotp ?? false} />
 
 	{#if secrets}
 		{@const unlocked = secrets}

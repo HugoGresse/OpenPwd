@@ -1,10 +1,107 @@
-# OpenPwd
+<p align="center">
+  <img src="docs/banner.png" alt="OpenPwd, the shared password vault of Sunny Tech" width="100%" />
+</p>
 
-Shared password vault for a non-profit running on Google Workspace. Members sign in with their
-Workspace account, see the passwords of the organizations they belong to, and every reveal or
-copy is recorded.
+<p align="center">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-d63f49?style=flat-square" /></a>
+  <img alt="SvelteKit 3" src="https://img.shields.io/badge/SvelteKit-3-ff3e00?style=flat-square&logo=svelte&logoColor=white" />
+  <img alt="Supabase" src="https://img.shields.io/badge/Supabase-Postgres%20%2B%20Auth-3ecf8e?style=flat-square&logo=supabase&logoColor=white" />
+  <img alt="Google Cloud KMS" src="https://img.shields.io/badge/Google%20Cloud-KMS-4285f4?style=flat-square&logo=googlecloud&logoColor=white" />
+  <img alt="Vercel" src="https://img.shields.io/badge/runs%20on-Vercel-1b1016?style=flat-square&logo=vercel&logoColor=white" />
+</p>
 
-SvelteKit + TypeScript, Supabase (Postgres, Auth), Google Cloud KMS.
+<h1 align="center">OpenPwd</h1>
+
+<p align="center">
+  <b>The shared password vault of <a href="https://sunny-tech.io">Sunny Tech</a>.</b><br />
+  Members sign in with their Google Workspace account, see the passwords of the organizations
+  they belong to, and every reveal or copy is written to an append-only audit log.
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#security-model">Security model</a> ·
+  <a href="#local-development">Local development</a> ·
+  <a href="#production-setup">Production setup</a>
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/vault-copied.png" alt="The password list of an organization, with a password just copied" width="100%" />
+</p>
+
+## Features
+
+- **Organizations as vaults.** A team, a committee, an edition: each organization has its own
+  members, roles and passwords. Create one from the **New organization** dialog; optionally,
+  everyone in the Workspace joins it automatically.
+- **Copy from the list.** Every row has a copy button for the username and one for the
+  password, so the common case never needs a click into the entry. A copied password is wiped
+  from the clipboard after 30 seconds.
+- **Two-factor codes.** An entry can hold the 2FA key of a shared account: paste the key or
+  the `otpauth://` link, or scan the setup QR code (pick an image, paste a screenshot, or use
+  the phone's camera). OpenPwd then shows and copies the 6-digit code; the key itself is never
+  sent back to a browser.
+- **Site icons.** Each entry shows the icon of its website, fetched and cached by the server,
+  or its initial when the site has none.
+- **Nothing secret on the server.** Secrets are encrypted by Google Cloud KMS, and the server
+  decrypts **as the signed-in member**, with that member's own Google token.
+- **Audited by construction.** A ciphertext leaves the database only through a function that
+  writes the audit row in the same transaction. Owners and admins read the log in the app.
+- **Slack alerts.** Optional message to a channel whenever a password is opened or copied,
+  sent by the database itself, with the entry name first, in bold.
+- **Import.** Paste a spreadsheet, a CSV, or free-form notes; review every entry before
+  anything is written.
+- **Strict by default.** Google-only sign-in on one domain, sessions capped at two hours, a
+  CSP with no inline script or style, no third-party request from the browser.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/organizations.png" alt="Organizations" /><br /><sub><b>Organizations.</b> Every vault you can open.</sub></td>
+    <td width="50%"><img src="docs/screenshots/new-organization.png" alt="New organization dialog" /><br /><sub><b>New organization.</b> Opened in a dialog, created in one step.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/vault.png" alt="Password list" /><br /><sub><b>Passwords.</b> Site icon, username and password, each one click from the clipboard.</sub></td>
+    <td width="50%"><img src="docs/screenshots/entry.png" alt="One entry" /><br /><sub><b>An entry.</b> Reveal or copy each secret; the reveal hides itself after 30 seconds.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/audit.png" alt="Audit log" /><br /><sub><b>Audit log.</b> Who opened what, when, from where.</sub></td>
+    <td width="50%"><img src="docs/screenshots/login.png" alt="Sign-in page" /><br /><sub><b>Sign-in.</b> Google Workspace only.</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/mobile-orgs.png" alt="Organizations on a phone" width="260" />
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/mobile.png" alt="Password list on a phone" width="260" />
+</p>
+
+## How a password is opened
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant B as Browser
+    participant S as OpenPwd server
+    participant D as Supabase (Postgres)
+    participant K as Google Cloud KMS
+    participant SL as Slack
+    M->>B: Clicks Copy on a row
+    B->>S: POST /api/entries/{id}/reveals (field, purpose)
+    S->>D: reveal_entry() as the member (row-level security)
+    D->>D: Writes the audit row in the same transaction
+    D-->>SL: Queues the notification (pg_net, after commit)
+    D-->>S: Ciphertext
+    S->>K: Decrypt with the member's own Google token
+    K-->>S: Plaintext, if Google lets this member decrypt
+    S-->>B: The one value asked for
+    B->>B: Writes the clipboard, empties it 30 s later
+```
+
+The stack: SvelteKit and TypeScript on Vercel, Supabase for Postgres and Auth, Google Cloud KMS
+for encryption.
 
 ## Security model
 
@@ -18,6 +115,17 @@ SvelteKit + TypeScript, Supabase (Postgres, Auth), Google Cloud KMS.
 - **Database**: the browser never talks to Supabase. The server acts as the member, so
   row-level security applies to every query, and API roles can only read: all writes go
   through audited SQL functions.
+- **2FA keys**: a 2FA (TOTP) key is encrypted with the password, in the same blob. The server
+  decrypts it only to compute the current code and returns that code alone, so a member can
+  use the codes without ever holding the key; each code shown or copied is audited as
+  `2FA code`, like a password. Anyone who can open the entry gets both factors: keep 2FA keys
+  in organizations as small as the accounts they protect. QR codes are read in the browser and
+  the image is never uploaded.
+- **Site icons**: the icon next to each entry is fetched by the server, never by the browser
+  (the page's CSP only loads images from its own origin). The server asks DuckDuckGo's icon
+  service for the site's host name and keeps the answer for a day: DuckDuckGo learns which
+  sites the vault holds logins for, from the server's address, and nothing about who or what.
+  SVG icons are refused, so a hostile icon cannot run script on the vault's origin.
 - **Sessions**: the database only honours a token whose session still exists, was opened
   through Google, and is younger than `max_session_minutes` (2 hours by default). Signing out
   ends every session of the member at once, on every device, and an account removed from the
@@ -160,7 +268,8 @@ Each organization has an **Import** page with two ways in:
 
 - **A table**: paste a table copied from a document or spreadsheet (or CSV text), check the
   preview, import. Columns in order are title, website, username, password, note; with a
-  header row the order is free and any other column becomes a secret field.
+  header row the order is free, a `2FA` (or `TOTP`, `otpauth`) column sets up two-factor
+  codes from a key or `otpauth://` link, and any other column becomes a secret field.
 - **Free text**: paste notes as they are, one password per paragraph or per line. Labelled
   lines (`login: …`, `mot de passe : …`) are read as such and the rest is guessed from what it
   looks like, then every entry is shown in an editable form to correct before importing. A
@@ -246,7 +355,16 @@ Never delete a key that still has entries.
 ### Slack notifications
 
 In Settings, an owner can paste a Slack incoming webhook address and choose what is announced.
-The message names the member, the entry and the field, never the secret.
+The message leads with the entry in bold and its username, then says who opened which field,
+in which organization. It never contains the secret:
+
+> 🔑 **Mailchimp** &nbsp;contact@sunny-tech.io
+> _alice@sunny-tech.io copied password · Treasury_
+
+The bold is a Slack `rich_text` style, not markdown: titles and usernames are written by
+members, and in a rich text element they are shown as written, so a title such as
+`<!channel>` or `*urgent*` can neither mention a channel nor format the message. The plain
+`text` of the message, used by notifications, carries the same words without formatting.
 
 - **Every time a secret is opened** (copied, revealed or edited): the database sends the
   message (`pg_net`) from a trigger on the audit row, so a member cannot read a secret without
@@ -273,3 +391,17 @@ Remove the person from each organization on its Members page first. Deleting an 
 Supabase Auth is refused while it is still a member, so that no organization loses its last
 owner, or a member, without a line in the audit log. A sole owner cannot be removed: promote
 another member to owner first.
+
+## Design
+
+The interface takes the colours of the Sunny Tech conference, its sunset from gold to flamingo
+pink and the red of its footer, and prints them in one ink on warm paper: fine ink outlines,
+small offset shadows instead of blurred ones, condensed poster capitals (Bricolage Grotesque)
+for titles, and JetBrains Mono for usernames. Nothing tilts or bounces. The logo is the setting
+sun cut by the horizon, with a keyhole in it. Fonts are bundled with the app
+(`@fontsource-variable`), so the browser loads nothing from another site. The tokens live at
+the top of [`src/app.css`](src/app.css).
+
+## Licence
+
+[MIT](LICENSE)

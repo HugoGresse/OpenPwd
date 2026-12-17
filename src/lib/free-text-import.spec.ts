@@ -14,6 +14,21 @@ const entry = (fields: Partial<FreeTextEntry>): FreeTextEntry => ({
 });
 
 describe('parseFreeText', () => {
+	it('reads 2FA lines as it did before 2FA codes existed: whole, in the note', () => {
+		const [parsed] = parseFreeText(
+			[
+				'GitHub',
+				'login: bot',
+				'password: s3cret',
+				'2FA: SMS',
+				'otpauth://totp/GitHub:bot?secret=JBSWY3DPEHPK3PXP'
+			].join('\n')
+		).entries;
+
+		expect(parsed?.note).toBe('2FA: SMS\notpauth://totp/GitHub:bot?secret=JBSWY3DPEHPK3PXP');
+		expect(parsed?.fields).toEqual([]);
+	});
+
 	it('reads labelled lines in English and French, one entry per paragraph', () => {
 		const text = [
 			'Banque',
