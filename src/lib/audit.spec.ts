@@ -21,6 +21,13 @@ describe('describeEvent', () => {
 		expect(exported(1)).toBe('Downloaded a backup of 1 password');
 		expect(exported(40)).toBe('Downloaded a backup of 40 passwords');
 		expect(exported(undefined)).toBe('Downloaded a backup of ? passwords');
+		expect(
+			describeEvent({
+				action: 'org.export',
+				entry_title: null,
+				detail: { entries: 2, earlier_versions: 1 }
+			})
+		).toBe('Downloaded a backup of 2 passwords and 1 earlier version');
 	});
 
 	it('falls back to the raw action for an unknown event or malformed detail', () => {

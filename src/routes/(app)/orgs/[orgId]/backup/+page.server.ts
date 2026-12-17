@@ -1,4 +1,6 @@
 import { error } from '@sveltejs/kit';
+import { trustedProjects } from '#lib/server/backup-keys.ts';
+import { cipherSettings } from '#lib/server/settings.ts';
 import type { PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, params, parent }) => {
@@ -27,6 +29,7 @@ export const load: PageServerLoad = async ({ locals, params, parent }) => {
 	return {
 		lastExport: lastExport.data,
 		entryCount: entries.count ?? 0,
-		keyName: organization.data.kms_key_name
+		keyName: organization.data.kms_key_name,
+		trustedProjects: trustedProjects(cipherSettings, organization.data.kms_key_name)
 	};
 };

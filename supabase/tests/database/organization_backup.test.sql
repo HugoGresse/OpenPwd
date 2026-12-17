@@ -2,7 +2,7 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(23);
+select plan(36);
 
 create function pg_temp.act_as(p_user_id uuid)
 returns void
@@ -68,8 +68,23 @@ select public.update_entry(
 select public.create_entry(
     '00000000-0000-0000-0000-0000000000e2',
     (select org_id from ctx),
-    'Wi-Fi', '', '', '{}', false, 'wifi-v1'
+    'Wi-Fi', '', '', '{}', false, 'wifi-v1', null, true
 );
+
+-- Dates and keys a restore could otherwise replace by today's without anybody noticing.
+select set_config('role', 'postgres', true);
+update public.entries
+set
+    created_at = '2026-01-02 03:04:05+00',
+    updated_at = '2026-02-03 04:05:06+00',
+    kms_key_name = 'projects/p/locations/l/keyRings/r/cryptoKeys/now',
+    last_accessed_at = now(),
+    last_accessed_by = '00000000-0000-0000-0000-00000000000b'
+where id = '00000000-0000-0000-0000-0000000000e1';
+update public.entry_versions
+set replaced_at = '2026-02-03 04:05:06+00', kms_key_name = 'projects/p/locations/l/keyRings/r/cryptoKeys/old'
+where entry_id = '00000000-0000-0000-0000-0000000000e1';
+select set_config('role', 'authenticated', true);
 
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
 
@@ -146,8 +161,8 @@ select is(
         from public.audit_log
         where audit_log.action = 'org.export' and audit_log.org_id = (select ctx.org_id from ctx)
     ),
-    '{"entries": 2}'::jsonb,
-    'an export writes one audit row with the number of entries released'
+    '{"entries": 2, "earlier_versions": 1}'::jsonb,
+    'an export writes one audit row with the number of secrets released'
 );
 
 -- Only queued: the transaction is rolled back, so nothing reaches Slack.
@@ -162,19 +177,25 @@ select is(
 );
 
 select is(
-    public.restore_entries((select org_id from ctx), (select content -> 'entries' from backup)),
-    0,
+    (
+        select restored || ' ' || existing || ' ' || elsewhere
+        from public.restore_entries((select org_id from ctx), (select content -> 'entries' from backup))
+    ),
+    '0 2 0',
     'restoring while every entry still exists restores nothing'
 );
 
 select public.update_entry(
-    '00000000-0000-0000-0000-0000000000e2', 'Wi-Fi', '', '', '{}', false, 'wifi-v2', 2
+    '00000000-0000-0000-0000-0000000000e2', 'Wi-Fi', '', '', '{}', false, 'wifi-v2', 2, null, true
 );
 select public.delete_entry('00000000-0000-0000-0000-0000000000e1');
 
 select is(
-    public.restore_entries((select org_id from ctx), (select content -> 'entries' from backup)),
-    1,
+    (
+        select restored || ' ' || existing || ' ' || elsewhere
+        from public.restore_entries((select org_id from ctx), (select content -> 'entries' from backup))
+    ),
+    '1 1 0',
     'only the missing entry is restored'
 );
 
@@ -201,12 +222,37 @@ select set_config('role', 'postgres', true);
 
 select is(
     (
-        select secret_ciphertext
+        select secret_ciphertext || ' ' || kms_key_name || ' ' || (replaced_at at time zone 'utc')
         from public.entry_versions
-        where entry_id = '00000000-0000-0000-0000-0000000000e1' and secret_version = 1
+        where entry_id = '00000000-0000-0000-0000-0000000000e1'
     ),
-    'bank-v1',
-    'a restored entry keeps its earlier versions'
+    'bank-v1 projects/p/locations/l/keyRings/r/cryptoKeys/old 2026-02-03 04:05:06',
+    'a restored entry keeps its earlier versions, their keys and dates'
+);
+
+select is(
+    (
+        select
+            (created_at at time zone 'utc') || ' ' || (updated_at at time zone 'utc')
+            || ' ' || kms_key_name
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000e1'
+    ),
+    '2026-01-02 03:04:05 2026-02-03 04:05:06 projects/p/locations/l/keyRings/r/cryptoKeys/now',
+    'a restored entry keeps its dates and its key'
+);
+
+select is(
+    (
+        select
+            created_by is null
+            and updated_by is null
+            and restored_at is not null
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000e1'
+    ),
+    true,
+    'a restored entry says it was restored, and names nobody as its editor'
 );
 
 select is(
@@ -227,14 +273,21 @@ select is(
         from public.audit_log
         where action = 'entry.restore' and entry_id = '00000000-0000-0000-0000-0000000000e1'
     ),
-    '{"secret_version": 2}'::jsonb,
+    '{
+        "secret_version": 2, "kms_key_name": "projects/p/locations/l/keyRings/r/cryptoKeys/now"
+    }'::jsonb,
     'every restored entry writes an audit row'
 );
 
 select is(
-    public.restore_entries((select other_org_id from ctx), (select content -> 'entries' from backup)),
-    0,
-    'an entry that exists in another organization is not moved'
+    (
+        select restored || ' ' || existing || ' ' || elsewhere
+        from public.restore_entries(
+            (select other_org_id from ctx), (select content -> 'entries' from backup)
+        )
+    ),
+    '0 0 2',
+    'an entry that exists in another organization is not moved, and is counted apart'
 );
 
 select throws_ok(
@@ -245,7 +298,9 @@ select throws_ok(
 );
 
 select throws_ok(
-    $$select public.restore_entries((select org_id from ctx), '[{"title": "No id"}]'::jsonb)$$,
+    $$select public.restore_entries((select org_id from ctx), '[{
+        "title": "No id", "secret_ciphertext": "c", "secret_version": 1
+    }]'::jsonb)$$,
     '22023',
     'invalid_backup',
     'an entry without an id is refused'
@@ -256,8 +311,13 @@ select throws_ok(
         select public.restore_entries(
             (select org_id from ctx),
             '[{
+                "id": "00000000-0000-0000-0000-0000000000a3",
+                "title": "Good, before the bad one",
+                "secret_ciphertext": "c",
+                "secret_version": 1
+            }, {
                 "id": "00000000-0000-0000-0000-0000000000e3",
-                "title": "",
+                "title": "  ",
                 "secret_ciphertext": "c",
                 "secret_version": 1
             }]'::jsonb
@@ -294,6 +354,171 @@ select is(
     ),
     2,
     'a refused restore leaves nothing behind'
+);
+
+-- The 2FA flag, then the spaces and empty texts create_entry() would have cleaned.
+select public.delete_entry('00000000-0000-0000-0000-0000000000e2');
+select public.restore_entries((select org_id from ctx), (select content -> 'entries' from backup));
+select is(
+    (
+        select has_totp
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000e2'
+    ),
+    true,
+    'a restored entry still says it has a 2FA key'
+);
+
+select public.restore_entries(
+    (select org_id from ctx),
+    '[{
+        "id": "00000000-0000-0000-0000-0000000000e5",
+        "title": " Edited by hand ",
+        "url": " ",
+        "username": " bob ",
+        "secret_ciphertext": "c",
+        "secret_version": 1,
+        "created_at": "2999-01-01T00:00:00Z",
+        "updated_at": "2999-01-01T00:00:00Z",
+        "versions": [{"secret_version": 1, "secret_ciphertext": "not earlier"}]
+    }]'::jsonb
+);
+select is(
+    (
+        select title || '|' || coalesce(url, 'null') || '|' || username || '|' || (updated_at <= now())
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000e5'
+    ),
+    'Edited by hand|null|bob|true',
+    'a restored entry is cleaned like a new one, and not dated in the future'
+);
+
+select set_config('role', 'postgres', true);
+select is(
+    (
+        select count(*)::integer
+        from public.entry_versions
+        where entry_id = '00000000-0000-0000-0000-0000000000e5'
+    ),
+    0,
+    'a version that is not earlier than the entry is left out'
+);
+
+-- Sabotage: Carol, a plain member, deletes an entry and takes its id in her own organization.
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+select public.delete_entry('00000000-0000-0000-0000-0000000000e1');
+select is(
+    (
+        select restored || ' ' || elsewhere
+        from public.restore_entries(
+            public.create_organization('Hers'),
+            '[{
+                "id": "00000000-0000-0000-0000-0000000000e1",
+                "title": "Rubbish",
+                "secret_ciphertext": "c",
+                "secret_version": 1
+            }]'::jsonb
+        )
+    ),
+    '0 1',
+    'a member cannot take the id of an entry of an organization they do not own'
+);
+
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+select is(
+    (
+        select restored
+        from public.restore_entries((select org_id from ctx), (select content -> 'entries' from backup))
+    ),
+    1,
+    'the owner can still bring that entry back'
+);
+
+-- Keys: once the project is declared, no entry may be put under a key of another one.
+select set_config('role', 'postgres', true);
+insert into private.instance_settings (key, value) values ('kms_project', 'p');
+select set_config('role', 'authenticated', true);
+
+select throws_ok(
+    $$
+        select public.restore_entries(
+            (select org_id from ctx),
+            '[{
+                "id": "00000000-0000-0000-0000-0000000000e6",
+                "title": "Planted",
+                "secret_ciphertext": "c",
+                "secret_version": 1,
+                "kms_key_name": "projects/mallory/locations/l/keyRings/r/cryptoKeys/hers"
+            }]'::jsonb
+        )
+    $$,
+    '22023',
+    'foreign_key',
+    'a backup cannot put an entry under a key of another project'
+);
+
+select throws_ok(
+    $$
+        select public.create_entry(
+            '00000000-0000-0000-0000-0000000000e7', (select org_id from ctx),
+            'Planted', '', '', '{}', false, 'c',
+            'projects/mallory/locations/l/keyRings/r/cryptoKeys/hers'
+        )
+    $$,
+    '22023',
+    'foreign_key',
+    'nor can a direct call create one'
+);
+
+select throws_ok(
+    $$
+        select public.update_entry(
+            '00000000-0000-0000-0000-0000000000e1',
+            'Bank portal', '', '', '{}', false, 'bank-v3', 3,
+            'projects/mallory/locations/l/keyRings/r/cryptoKeys/hers', false
+        )
+    $$,
+    '22023',
+    'foreign_key',
+    'nor move an existing entry to it'
+);
+
+select lives_ok(
+    $$
+        select public.update_entry(
+            '00000000-0000-0000-0000-0000000000e1',
+            'Bank portal', '', '', '{}', false, 'bank-v3', 3,
+            'projects/p/locations/l/keyRings/r/cryptoKeys/other', false
+        )
+    $$,
+    'a key of the declared project is accepted'
+);
+
+select is(
+    (
+        select updated_by
+        from public.entries
+        where id = '00000000-0000-0000-0000-0000000000e1'
+    ),
+    '00000000-0000-0000-0000-00000000000a'::uuid,
+    'an edit after a restore names its editor again'
+);
+
+-- What a recovery needs to know about the organization itself.
+select public.remove_member((select org_id from ctx), '00000000-0000-0000-0000-00000000000b');
+select is(
+    (
+        select (exported -> 'organization') - 'id'
+        from public.export_organization((select org_id from ctx)) as exported
+    ),
+    '{
+        "name": "Treasury",
+        "kms_key_name": null,
+        "auto_join": false,
+        "slack_notify": "copy",
+        "removed": ["bob@example.org"]
+    }'::jsonb,
+    'an export holds the settings of the organization and who was removed from it'
 );
 
 select finish();

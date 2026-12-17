@@ -16,11 +16,18 @@ const text = (value: unknown): string =>
 
 const entryName = (event: AuditEvent) => `“${event.entry_title ?? 'deleted entry'}”`;
 
+const counted = (value: unknown, noun: string): string =>
+	typeof value === 'number' ? countOf(value, noun) : `? ${noun}s`;
+
+/** Earlier versions are secrets too, some still in use elsewhere: the log says they left. */
+const describeExport = (detail: Record<string, unknown>): string =>
+	`Downloaded a backup of ${counted(detail.entries, 'password')}` +
+	(detail.earlier_versions ? ` and ${counted(detail.earlier_versions, 'earlier version')}` : '');
+
 const DESCRIPTIONS: Record<string, (event: AuditEvent, detail: Record<string, unknown>) => string> =
 	{
 		'org.create': (_, detail) => `Created the organization ${text(detail.name)}`,
-		'org.export': (_, detail) =>
-			`Downloaded a backup of ${typeof detail.entries === 'number' ? countOf(detail.entries, 'password') : '? passwords'}`,
+		'org.export': (_, detail) => describeExport(detail),
 		'org.auto_join': (_, detail) =>
 			detail.enabled === true
 				? 'Opened the organization to everyone who signs in'

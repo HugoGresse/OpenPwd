@@ -24,6 +24,11 @@ const DATABASE_FAILURES: Record<string, Failure> = {
 		code: 'invalid_backup',
 		message: 'This file is not a valid OpenPwd backup.'
 	},
+	foreign_key: {
+		status: 422,
+		code: 'foreign_key',
+		message: 'An encryption key named here belongs to another Google Cloud project.'
+	},
 	invalid_webhook: {
 		status: 400,
 		code: 'invalid_webhook',

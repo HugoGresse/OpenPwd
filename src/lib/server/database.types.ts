@@ -45,14 +45,14 @@ isOneToOne: false
                   ]
                 },"entries": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"field_labels": (string)[],"has_note": boolean,"has_totp": boolean,"id": string,"kms_key_name": string | null,"last_accessed_at": string | null,"last_accessed_by": string | null,"org_id": string,"secret_ciphertext": string,"secret_version": number,"title": string,"updated_at": string,"updated_by": string | null,"url": string | null,"username": string | null
+                    "created_at": string,"created_by": string | null,"field_labels": (string)[],"has_note": boolean,"has_totp": boolean,"id": string,"kms_key_name": string | null,"last_accessed_at": string | null,"last_accessed_by": string | null,"org_id": string,"restored_at": string | null,"secret_ciphertext": string,"secret_version": number,"title": string,"updated_at": string,"updated_by": string | null,"url": string | null,"username": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"has_totp"?: boolean,"id": string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id": string,"secret_ciphertext": string,"secret_version"?: number,"title": string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"has_totp"?: boolean,"id": string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id": string,"restored_at"?: string | null,"secret_ciphertext": string,"secret_version"?: number,"title": string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"has_totp"?: boolean,"id"?: string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id"?: string,"secret_ciphertext"?: string,"secret_version"?: number,"title"?: string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
+                    "created_at"?: string,"created_by"?: string | null,"field_labels"?: (string)[],"has_note"?: boolean,"has_totp"?: boolean,"id"?: string,"kms_key_name"?: string | null,"last_accessed_at"?: string | null,"last_accessed_by"?: string | null,"org_id"?: string,"restored_at"?: string | null,"secret_ciphertext"?: string,"secret_version"?: number,"title"?: string,"updated_at"?: string,"updated_by"?: string | null,"url"?: string | null,"username"?: string | null
                   }
                   Relationships: [
                     {
@@ -233,7 +233,9 @@ isOneToOne: false
 { Args: { "p_org_id": string,"p_user_id": string }; Returns: undefined
                            },
 "restore_entries":
-{ Args: { "p_entries": Json,"p_org_id": string }; Returns: number
+{ Args: { "p_entries": Json,"p_org_id": string }; Returns: {
+              "elsewhere": number,"existing": number,"restored": number
+            }[]
                            },
 "reveal_entry":
 { Args: { "p_action": string,"p_entry_id": string,"p_field": string }; Returns: {

@@ -1,8 +1,10 @@
 import { json } from '@sveltejs/kit';
 import * as v from 'valibot';
-import { describeIssue, restoreRequestSchema } from '#lib/backup.ts';
+import { describeIssue, foreignKeyOf, restoreRequestSchema } from '#lib/backup.ts';
 import { isSameOrigin, refuse, refuseFailure } from '#lib/server/api.ts';
+import { trustedProjects } from '#lib/server/backup-keys.ts';
 import { isUuid } from '#lib/server/forms.ts';
+import { cipherSettings } from '#lib/server/settings.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -21,12 +23,26 @@ export const POST: RequestHandler = async ({ locals, params, request, url }) => 
 		return refuse(422, 'invalid_backup', `This backup is damaged (${describeIssue(body.issues)}).`);
 	}
 
+	const organization = await locals.supabase
+		.from('organizations')
+		.select('kms_key_name')
+		.eq('id', params.orgId)
+		.maybeSingle();
+	if (organization.error) {
+		return refuseFailure(organization.error, 'restore failed', { orgId: params.orgId });
+	}
+	if (!organization.data) return refuse(404, 'not_found', 'Not found.');
+
 	const { entries } = body.output;
-	const { data: restored, error } = await locals.supabase.rpc('restore_entries', {
-		p_org_id: params.orgId,
-		p_entries: entries
-	});
+	const trusted = trustedProjects(cipherSettings, organization.data.kms_key_name);
+	if (entries.some((entry) => foreignKeyOf(entry, trusted))) {
+		return refuseFailure({ message: 'foreign_key' }, 'restore failed', { orgId: params.orgId });
+	}
+
+	const { data, error } = await locals.supabase
+		.rpc('restore_entries', { p_org_id: params.orgId, p_entries: entries })
+		.single();
 	if (error) return refuseFailure(error, 'restore failed', { orgId: params.orgId });
 
-	return json({ restored, skipped: entries.length - restored });
+	return json(data);
 };

@@ -8,7 +8,7 @@ export const load: PageServerLoad = async ({ locals, params }) => {
 	const { data, error: queryError } = await locals.supabase
 		.from('entries')
 		.select(
-			`id, title, url, username, field_labels, has_note, has_totp, created_at, updated_at, last_accessed_at,
+			`id, title, url, username, field_labels, has_note, has_totp, created_at, updated_at, last_accessed_at, restored_at,
 			editor:profiles!entries_updated_by_fkey(email),
 			reader:profiles!entries_last_accessed_by_fkey(email)`
 		)

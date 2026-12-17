@@ -12,6 +12,10 @@
 
 	const entry = $derived(data.entry);
 	const link = $derived(safeExternalUrl(entry.url));
+	/** A backup does not say who made the last edit. An edit made since the restore is later. */
+	const restoredUnedited = $derived(
+		entry.restored_at !== null && Date.parse(entry.updated_at) <= Date.parse(entry.restored_at)
+	);
 	let confirmingDelete = $state(false);
 </script>
 
@@ -94,11 +98,20 @@
 <section class="card">
 	<dl class="plain">
 		<dt class="muted">Last edited</dt>
-		<dd>{formatDate(entry.updated_at)} by {entry.editor?.email ?? 'a removed account'}</dd>
+		<dd>
+			{formatDate(entry.updated_at)}
+			{#if restoredUnedited}
+				(restored from a backup on {formatDate(entry.restored_at)})
+			{:else}
+				by {entry.editor?.email ?? 'a removed account'}
+			{/if}
+		</dd>
 		<dt class="muted">Last opened</dt>
 		<dd>
 			{#if entry.last_accessed_at}
 				{formatDate(entry.last_accessed_at)} by {entry.reader?.email ?? 'a removed account'}
+			{:else if entry.restored_at}
+				Not since it was restored from a backup on {formatDate(entry.restored_at)}
 			{:else}
 				Never
 			{/if}

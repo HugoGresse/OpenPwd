@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backupFileName, parseBackup, splitForRestore } from './backup';
+import { backupFileName, foreignKeyOf, parseBackup } from './backup';
 
 const entry = {
 	id: '00000000-0000-4000-8000-0000000000e1',
@@ -8,6 +8,7 @@ const entry = {
 	username: null,
 	field_labels: ['PIN'],
 	has_note: true,
+	has_totp: true,
 	secret_ciphertext: 'bank-v2',
 	secret_version: 2,
 	kms_key_name: null,
@@ -30,7 +31,10 @@ const backup = {
 	organization: {
 		id: '10000000-0000-4000-8000-000000000001',
 		name: 'Treasury',
-		kms_key_name: null
+		kms_key_name: null,
+		auto_join: true,
+		slack_notify: 'copy',
+		removed: ['bob@example.org']
 	},
 	members: [{ email: 'alice@example.org', role: 'owner' }],
 	invites: [],
@@ -39,15 +43,22 @@ const backup = {
 
 const parse = (content: unknown) => parseBackup(JSON.stringify(content));
 
+/** What parseBackup() says of one entry, put after a good one. */
+const parseEntry = (changes: Record<string, unknown>) => {
+	const parsed = parse({ ...backup, entries: [entry, { ...entry, ...changes }] });
+	if (parsed.problem !== undefined) throw new Error(parsed.problem);
+	return parsed.backup;
+};
+
 describe('parseBackup', () => {
 	it('reads a backup as the database wrote it', () => {
-		expect(parse(backup)).toEqual({ backup });
+		expect(parse(backup)).toEqual({ backup: { ...backup, refused: [] } });
 	});
 
 	it('ignores what a later version of the format may add', () => {
 		const parsed = parse({ ...backup, audit_log: [], entries: [{ ...entry, color: 'red' }] });
 
-		expect(parsed).toEqual({ backup });
+		expect(parsed).toEqual({ backup: { ...backup, refused: [] } });
 	});
 
 	it.each([
@@ -65,69 +76,65 @@ describe('parseBackup', () => {
 	});
 
 	it('says where a damaged backup is wrong', () => {
-		const parsed = parse({ ...backup, entries: [entry, { ...entry, secret_version: 0 }] });
-
-		expect(parsed.problem).toContain('entries.1.secret_version');
+		expect(parse({ ...backup, members: 'none' }).problem).toContain('members');
 	});
 
-	it('refuses an entry without its ciphertext', () => {
-		const parsed = parse({ ...backup, entries: [{ ...entry, secret_ciphertext: '' }] });
+	it.each([
+		['a version below 1', { secret_version: 0 }, 'secret_version'],
+		['no ciphertext', { secret_ciphertext: '' }, 'secret_ciphertext'],
+		['a blank title', { title: '   ' }, 'title'],
+		['a date that is not one', { created_at: '14/12/2026 at noon' }, 'created_at'],
+		['a day that does not exist', { updated_at: '2026-02-30T00:00:00Z' }, 'updated_at'],
+		['a key outside Cloud KMS', { kms_key_name: 'https://evil.example/key' }, 'kms_key_name']
+	])('refuses an entry with %s, and keeps the others', (_, changes, field) => {
+		const parsed = parseEntry(changes);
 
-		expect(parsed.problem).toContain('entries.0.secret_ciphertext');
+		expect(parsed.entries).toEqual([entry]);
+		expect(parsed.refused).toHaveLength(1);
+		expect(parsed.refused[0].reason).toContain(field);
 	});
 
-	it('refuses a date that cannot be read, which would otherwise fail in the database', () => {
-		const parsed = parse({ ...backup, entries: [{ ...entry, created_at: '14/12/2026 at noon' }] });
-
-		expect(parsed.problem).toContain('entries.0.created_at');
+	it('counts the characters of a title like the database: an emoji is one', () => {
+		expect(parseEntry({ title: '🔑'.repeat(120) }).refused).toEqual([]);
+		expect(parseEntry({ title: '🔑'.repeat(121) }).refused).toHaveLength(1);
 	});
 
-	it('refuses a key that is not a Cloud KMS key', () => {
-		const parsed = parse({
-			...backup,
-			entries: [{ ...entry, kms_key_name: 'https://evil.example/key' }]
-		});
-
-		expect(parsed.problem).toContain('entries.0.kms_key_name');
+	it('keeps an entry whose field label is missing', () => {
+		expect(parseEntry({ field_labels: [null] }).entries[1].field_labels).toEqual(['']);
 	});
 
-	it('reads the key of an organization that had its own', () => {
-		const keyName = 'projects/p/locations/europe-west1/keyRings/ring/cryptoKeys/board';
-		const parsed = parse({
-			...backup,
-			organization: { ...backup.organization, kms_key_name: keyName }
-		});
+	it('reads dates as Postgres writes them', () => {
+		expect(parseEntry({ created_at: '2028-02-29T23:59:59.123456+00:00' }).refused).toEqual([]);
+	});
 
-		expect(parsed).toMatchObject({ backup: { organization: { kms_key_name: keyName } } });
+	it('takes an entry without the 2FA flag as having no 2FA key', () => {
+		expect(parseEntry({ has_totp: undefined }).entries[1].has_totp).toBe(false);
 	});
 });
 
-describe('splitForRestore', () => {
-	const entries = Array.from({ length: 5 }, (_, index) => ({ ...entry, title: `Entry ${index}` }));
-	const entrySize = JSON.stringify(entries[0]).length;
+describe('keys of other Google Cloud projects', () => {
+	const key = (project: string) =>
+		`projects/${project}/locations/europe-west1/keyRings/ring/cryptoKeys/vault`;
+	const ours = { ...entry, kms_key_name: key('ours') };
+	const planted = { ...entry, title: 'Planted', kms_key_name: key('mallory') };
 
-	it('keeps every entry, in order', () => {
-		expect(splitForRestore(entries, entrySize * 2).flat()).toEqual(entries);
+	it('refuses an entry under a key someone else controls, and keeps the others', () => {
+		const text = JSON.stringify({ ...backup, entries: [ours, planted] });
+		const parsed = parseBackup(text, ['ours']);
+
+		expect(parsed).toMatchObject({
+			backup: { entries: [ours], refused: [{ title: 'Planted' }] }
+		});
 	});
 
-	it('starts a new part when the next entry would not fit', () => {
-		const sizes = splitForRestore(entries, entrySize * 2).map((part) => part.length);
+	it('looks at earlier versions too', () => {
+		const versions = [{ ...entry.versions[0], kms_key_name: key('mallory') }];
 
-		expect(sizes).toEqual([2, 2, 1]);
+		expect(foreignKeyOf({ ...ours, versions }, ['ours'])).toBe(key('mallory'));
 	});
 
-	it('limits how many entries a part holds', () => {
-		const sizes = splitForRestore(entries, entrySize * 100, 3).map((part) => part.length);
-
-		expect(sizes).toEqual([3, 2]);
-	});
-
-	it('sends an entry larger than a part alone rather than dropping it', () => {
-		expect(splitForRestore(entries, 1).map((part) => part.length)).toEqual([1, 1, 1, 1, 1]);
-	});
-
-	it('makes no request for an empty backup', () => {
-		expect(splitForRestore([])).toEqual([]);
+	it('accepts any key where Google keys are not used', () => {
+		expect(foreignKeyOf(planted, null)).toBeUndefined();
 	});
 });
 
@@ -136,6 +143,12 @@ describe('backupFileName', () => {
 
 	it('names the organization and the day', () => {
 		expect(backupFileName('Trésorerie & Co.', date)).toBe('openpwd-tresorerie-co-2026-12-14.json');
+	});
+
+	it('does not end on a dash when a long name is cut', () => {
+		const name = `${'a'.repeat(59)} b`;
+
+		expect(backupFileName(name, date)).toBe(`openpwd-${'a'.repeat(59)}-2026-12-14.json`);
 	});
 
 	it('falls back when the name has no usable character', () => {
