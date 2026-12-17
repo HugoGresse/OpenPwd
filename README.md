@@ -304,6 +304,9 @@ either setting only applies to entries created afterwards. The exception is an e
 on the default key before this was recorded: it follows `KMS_KEY_NAME` until its next edit.
 Never delete a key that still has entries.
 
+An edit never encrypts under a key of a Google Cloud project other than the one of `KMS_KEY_NAME`
+or of the organization's own key: the entry moves to the key in force instead.
+
 ### Slack notifications
 
 In Settings, an owner can paste a Slack incoming webhook address and choose what is announced.

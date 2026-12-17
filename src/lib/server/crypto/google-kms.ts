@@ -1,8 +1,7 @@
+import { KMS_KEY_NAME_PATTERN } from '../../kms-key';
 import { CipherError, fromBase64, toBase64, type CipherFailure, type SecretCipher } from './cipher';
 
 const KMS_ENDPOINT = 'https://cloudkms.googleapis.com/v1';
-const KEY_NAME_PATTERN =
-	/^projects\/[a-z0-9-]+\/locations\/[a-z0-9-]+\/keyRings\/[\w-]+\/cryptoKeys\/[\w-]+$/;
 
 export interface GoogleKmsOptions {
 	fetch: typeof globalThis.fetch;
@@ -20,7 +19,7 @@ interface KmsErrorBody {
 /** The key cannot serve anyone: its project has no billing or has the API switched off. */
 const KEY_SETUP_REASONS = new Set(['BILLING_DISABLED', 'SERVICE_DISABLED']);
 
-export const isValidKeyName = (keyName: string): boolean => KEY_NAME_PATTERN.test(keyName);
+export const isValidKeyName = (keyName: string): boolean => KMS_KEY_NAME_PATTERN.test(keyName);
 
 const reasonsOf = (body: KmsErrorBody): string[] =>
 	(body.error?.details ?? []).flatMap((detail) => (detail.reason ? [detail.reason] : []));

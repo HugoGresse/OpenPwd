@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { ENTRY_LIMITS } from '../entry-limits';
+import { projectOfKey } from '../kms-key';
 import { MAX_TOTP_LINK, parseTotp, toOtpauthUri } from '../totp';
 import type { SecretCipher } from './crypto/cipher';
 import {
@@ -21,6 +22,7 @@ export interface EntryServices {
 	supabase: AppSupabaseClient;
 	/** A null key name means the deployment's default key. */
 	cipherFor: (keyName: string | null) => Promise<SecretCipher>;
+	defaultKeyName: string | undefined;
 }
 
 const text = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
@@ -216,6 +218,32 @@ export async function loadSecretsForEdit(
 	return { note: opened.blob.note, fields: opened.blob.fields, version: opened.version };
 }
 
+const inSameProject = (keyName: string, trusted: string | null | undefined): boolean =>
+	Boolean(trusted) && projectOfKey(keyName) === projectOfKey(trusted ?? '');
+
+/**
+ * The key an edited entry is encrypted with: its own, so that changing an organization's key only
+ * applies to new entries. A member can record any key by calling the database directly, so one
+ * from a project that is neither the deployment's nor the organization's is replaced: whoever
+ * controls that project could read what is typed here.
+ */
+async function keyForRewriting(
+	services: EntryServices,
+	entryId: string,
+	storedKey: string | null
+): Promise<string | null> {
+	if (storedKey === null || inSameProject(storedKey, services.defaultKeyName)) return storedKey;
+
+	const { data, error } = await services.supabase
+		.from('entries')
+		.select('org_id')
+		.eq('id', entryId)
+		.single();
+	if (error) throw error;
+	const organizationKey = await organizationKeyName(services.supabase, data.org_id);
+	return inSameProject(storedKey, organizationKey) ? storedKey : organizationKey;
+}
+
 export interface EntryUpdate {
 	input: EntryInput;
 	/** The secret version the form was opened on: a later change by someone else is a conflict. */
@@ -240,8 +268,9 @@ export async function updateEntry(
 		totp: input.removeTotp ? '' : input.totp || current.blob.totp
 	};
 	const nextVersion = current.version + 1;
-	// The key the entry was read with: changing an organization's key applies to new entries.
-	const cipher = await services.cipherFor(current.keyName);
+	const cipher = await services.cipherFor(
+		await keyForRewriting(services, entryId, current.keyName)
+	);
 	const ciphertext = await cipher.encrypt(serializeBlob(blob), buildAad(entryId, nextVersion));
 
 	const { error } = await services.supabase.rpc('update_entry', {

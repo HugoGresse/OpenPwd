@@ -23,6 +23,8 @@ const stored: SecretBlob = {
 	totp: STORED_TOTP
 };
 const STORED_KEY = 'projects/p/locations/l/keyRings/r/cryptoKeys/first';
+const DEFAULT_KEY = 'projects/p/locations/l/keyRings/r/cryptoKeys/default';
+const FOREIGN_KEY = 'projects/mallory/locations/l/keyRings/r/cryptoKeys/hers';
 const input: EntryInput = {
 	title: 'Bank',
 	url: '',
@@ -34,14 +36,17 @@ const input: EntryInput = {
 	removeTotp: false
 };
 
-async function harness(storedVersion: number) {
+async function harness(
+	storedVersion: number,
+	{ storedKey = STORED_KEY, organizationKey = null as string | null } = {}
+) {
 	const cipher = await createLocalCipher(toBase64(new Uint8Array(32).fill(3)));
 	const ciphertext = await cipher.encrypt(serializeBlob(stored), buildAad(ENTRY_ID, storedVersion));
 	const updates: Record<string, unknown>[] = [];
 
 	const rpc = (name: string, args: Record<string, unknown>) => {
 		if (name === 'update_entry') updates.push(args);
-		const row = { ciphertext, version: storedVersion, key_name: STORED_KEY };
+		const row = { ciphertext, version: storedVersion, key_name: storedKey };
 		const result = Promise.resolve({ data: null, error: null });
 		return Object.assign(result, {
 			single: () => Promise.resolve({ data: row, error: null })
@@ -49,11 +54,18 @@ async function harness(storedVersion: number) {
 	};
 	const requestedKeys: (string | null)[] = [];
 	const entryRow = { data: { field_labels: ['PIN'] }, error: null };
+	const keyRow = { data: { org_id: 'org', kms_key_name: organizationKey }, error: null };
 	const from = () => ({
-		select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve(entryRow) }) })
+		select: () => ({
+			eq: () => ({
+				maybeSingle: () => Promise.resolve(entryRow),
+				single: () => Promise.resolve(keyRow)
+			})
+		})
 	});
 	const services = {
 		supabase: { rpc, from },
+		defaultKeyName: DEFAULT_KEY,
 		cipherFor: (keyName: string | null) => {
 			requestedKeys.push(keyName);
 			return Promise.resolve({ ...cipher, keyName });
@@ -201,6 +213,29 @@ describe('updateEntry', () => {
 
 		expect(requestedKeys).toEqual([STORED_KEY, STORED_KEY]);
 		expect(updates[0]?.p_key_name).toBe(STORED_KEY);
+	});
+
+	it('never encrypts under a key of a foreign project, even one recorded for the entry', async () => {
+		const { services, updates, requestedKeys } = await harness(2, { storedKey: FOREIGN_KEY });
+
+		await updateEntry(services, ENTRY_ID, { input, expectedVersion: 2, replaceSecrets: false });
+
+		expect(requestedKeys).toEqual([FOREIGN_KEY, null]);
+		expect(updates[0]?.p_key_name).not.toBe(FOREIGN_KEY);
+	});
+
+	it("trusts the project of the organization's own key, and falls back on that key", async () => {
+		const organizationKey = 'projects/team/locations/l/keyRings/r/cryptoKeys/second';
+		const earlierKey = 'projects/team/locations/l/keyRings/r/cryptoKeys/first';
+		const update = { input, expectedVersion: 2, replaceSecrets: false };
+
+		const kept = await harness(2, { storedKey: earlierKey, organizationKey });
+		await updateEntry(kept.services, ENTRY_ID, update);
+		expect(kept.updates[0]?.p_key_name).toBe(earlierKey);
+
+		const replaced = await harness(2, { storedKey: FOREIGN_KEY, organizationKey });
+		await updateEntry(replaced.services, ENTRY_ID, update);
+		expect(replaced.updates[0]?.p_key_name).toBe(organizationKey);
 	});
 
 	it('refuses to save over a change made after the form was opened', async () => {
