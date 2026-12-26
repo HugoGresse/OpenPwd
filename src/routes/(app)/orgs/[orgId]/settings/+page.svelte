@@ -53,7 +53,8 @@
 	</div>
 	<p class="muted">
 		A message goes to a Slack channel when a secret of this organization leaves the vault. It names
-		the member, the entry and the field. It never contains the secret.
+		the member, the entry and the field, or the number of passwords in a backup. It never contains
+		the secret.
 	</p>
 	{#if delivery && delivery.status !== 'none'}
 		<p class={delivery.status === 'failed' ? 'alert' : 'muted'} role="status">
@@ -83,7 +84,8 @@
 			</select>
 			<span class="muted">
 				Only the first choice covers every way of reading a secret. With the second, a member who
-				reveals a password on screen and copies it by hand sends no message.
+				reveals a password on screen and copies it by hand sends no message. A backup downloaded by
+				an owner is announced with both.
 			</span>
 		</label>
 		<label>
