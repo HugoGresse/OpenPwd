@@ -1,4 +1,5 @@
 import { defineEnvVars } from '@sveltejs/kit/env';
+import { parseTrustedProjects } from './lib/kms-projects.ts';
 
 const required = (name: string) => (value: string | undefined) => {
 	if (!value) throw new Error(`${name} must be set`);
@@ -32,6 +33,10 @@ export const variables = defineEnvVars({
 	KMS_KEY_NAME: {
 		schema: optional,
 		description: 'Default Cloud KMS crypto key resource name'
+	},
+	KMS_TRUSTED_PROJECTS: {
+		schema: parseTrustedProjects,
+		description: 'Other Google Cloud projects whose KMS keys entries may keep, comma separated'
 	},
 	LOCAL_KMS_KEY: {
 		schema: optional,

@@ -38,7 +38,7 @@ export async function resolveCipher(
 	}
 
 	const keyName = context.organizationKeyName ?? settings.defaultKeyName;
-	if (!keyName) throw new CipherError('unavailable', 'No KMS key is configured');
+	if (!keyName) throw new CipherError('not_configured', 'No KMS key is configured');
 	if (!context.googleAccessToken) {
 		throw new CipherError('reauth_required', 'Google access token is missing or expired');
 	}

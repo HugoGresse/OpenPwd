@@ -238,6 +238,7 @@ and creates no preview deployment for pull requests.
 | `ALLOWED_GOOGLE_DOMAIN`    | The Workspace domain                                                    |
 | `KMS_MODE`                 | `google`                                                                |
 | `KMS_KEY_NAME`             | `projects/<p>/locations/europe-west1/keyRings/openpwd/cryptoKeys/vault` |
+| `KMS_TRUSTED_PROJECTS`     | Optional. Projects of earlier keys, comma separated: see "Access model" |
 
 - **Health**: `/healthz` answers 200 only when the database does. Point an uptime monitor at
   it.
@@ -304,8 +305,20 @@ either setting only applies to entries created afterwards. The exception is an e
 on the default key before this was recorded: it follows `KMS_KEY_NAME` until its next edit.
 Never delete a key that still has entries.
 
-An edit never encrypts under a key of a Google Cloud project other than the one of `KMS_KEY_NAME`
-or of the organization's own key: the entry moves to the key in force instead.
+One more exception to an edit keeping the key: it never encrypts under a key of a Google Cloud
+project that is not trusted, since whoever runs that project could read what is typed. The entry
+moves to the key in force instead, and the function's log has a line for it. The trusted projects
+are the one of `KMS_KEY_NAME`, the one of the organization's own key, and those named in
+`KMS_TRUSTED_PROJECTS`.
+
+**Before moving `KMS_KEY_NAME` or an organization to a key of another project, add the previous
+project to `KMS_TRUSTED_PROJECTS`.** Otherwise the existing entries move to the new key one edit
+at a time, and a member who may not use that key cannot save them.
+
+Trust goes by project, not by key. The database still stores any key name a member sends it
+directly, so a member can put an entry of their organization under another key of a trusted
+project: the shared default key, in an organization that has its own. Opening the entry still
+requires being a member of the organization.
 
 ### Slack notifications
 

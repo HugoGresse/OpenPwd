@@ -1,11 +1,11 @@
 import type { RequestEvent } from '@sveltejs/kit';
 import { resolveCipher } from './crypto/resolve-cipher';
 import type { EntryServices } from './entries';
-import { cipherSettings } from './settings';
+import { cipherSettings, trustedKeyProjects } from './settings';
 
 export const entryServices = (event: RequestEvent): EntryServices => ({
 	supabase: event.locals.supabase,
-	defaultKeyName: cipherSettings.defaultKeyName,
+	trustedProjects: trustedKeyProjects,
 	cipherFor: (keyName) =>
 		resolveCipher(cipherSettings, {
 			// The platform fetch, not event.fetch: nothing of this request may be forwarded to Google.

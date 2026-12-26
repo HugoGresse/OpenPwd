@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { toBase64 } from './crypto/cipher';
 import { createLocalCipher } from './crypto/local-cipher';
 import { buildAad, parseBlob, serializeBlob, type SecretBlob } from './crypto/secret-blob';
@@ -14,6 +14,7 @@ import {
 import { toFailure } from './failures';
 
 const ENTRY_ID = '3849fabf-3934-47c3-a299-93e87e825680';
+const ORG_ID = '7f0c2d0e-5d55-4a59-9d5b-3c1f6f1a2b10';
 const KEY = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
 const STORED_TOTP = `otpauth://totp/Bank?secret=${KEY}&algorithm=SHA1&digits=6&period=30`;
 const stored: SecretBlob = {
@@ -36,9 +37,23 @@ const input: EntryInput = {
 	removeTotp: false
 };
 
+interface Stored {
+	storedKey?: string;
+	organizationKey?: string | null;
+	trustedProjects?: string[];
+	entryDeleted?: boolean;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
 async function harness(
 	storedVersion: number,
-	{ storedKey = STORED_KEY, organizationKey = null as string | null } = {}
+	{
+		storedKey = STORED_KEY,
+		organizationKey = null,
+		trustedProjects = ['p'],
+		entryDeleted = false
+	}: Stored = {}
 ) {
 	const cipher = await createLocalCipher(toBase64(new Uint8Array(32).fill(3)));
 	const ciphertext = await cipher.encrypt(serializeBlob(stored), buildAad(ENTRY_ID, storedVersion));
@@ -53,22 +68,26 @@ async function harness(
 		});
 	};
 	const requestedKeys: (string | null)[] = [];
-	const entryRow = { data: { field_labels: ['PIN'] }, error: null };
-	const keyRow = { data: { org_id: 'org', kms_key_name: organizationKey }, error: null };
-	const from = () => ({
+	const rows: Record<string, unknown> = {
+		entries: entryDeleted ? null : { field_labels: ['PIN'], org_id: ORG_ID },
+		organizations: { kms_key_name: organizationKey }
+	};
+	const queries: { table: string; column: string; value: string }[] = [];
+	const from = (table: string) => ({
 		select: () => ({
-			eq: () => ({
-				maybeSingle: () => Promise.resolve(entryRow),
-				single: () => Promise.resolve(keyRow)
-			})
+			eq: (column: string, value: string) => {
+				queries.push({ table, column, value });
+				return { maybeSingle: () => Promise.resolve({ data: rows[table] ?? null, error: null }) };
+			}
 		})
 	});
 	const services = {
 		supabase: { rpc, from },
-		defaultKeyName: DEFAULT_KEY,
+		trustedProjects,
+		// As the real one does: no name means the deployment's default key.
 		cipherFor: (keyName: string | null) => {
 			requestedKeys.push(keyName);
-			return Promise.resolve({ ...cipher, keyName });
+			return Promise.resolve({ ...cipher, keyName: keyName ?? DEFAULT_KEY });
 		}
 	} as unknown as EntryServices;
 
@@ -78,7 +97,7 @@ async function harness(
 		const aad = buildAad(ENTRY_ID, saved.p_secret_version as number);
 		return parseBlob(await cipher.decrypt(saved.p_ciphertext as string, aad));
 	};
-	return { services, updates, savedBlob, requestedKeys };
+	return { services, updates, savedBlob, requestedKeys, queries };
 }
 
 function entryForm(fields: [label: string, value: string][]): FormData {
@@ -215,16 +234,22 @@ describe('updateEntry', () => {
 		expect(updates[0]?.p_key_name).toBe(STORED_KEY);
 	});
 
-	it('never encrypts under a key of a foreign project, even one recorded for the entry', async () => {
+	it('never encrypts under a key of an untrusted project, and leaves a line in the log', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const { services, updates, requestedKeys } = await harness(2, { storedKey: FOREIGN_KEY });
 
 		await updateEntry(services, ENTRY_ID, { input, expectedVersion: 2, replaceSecrets: false });
 
 		expect(requestedKeys).toEqual([FOREIGN_KEY, null]);
-		expect(updates[0]?.p_key_name).not.toBe(FOREIGN_KEY);
+		expect(updates[0]?.p_key_name).toBe(DEFAULT_KEY);
+		expect(warn).toHaveBeenCalledWith(
+			expect.any(String),
+			expect.objectContaining({ entryId: ENTRY_ID, from: FOREIGN_KEY })
+		);
 	});
 
 	it("trusts the project of the organization's own key, and falls back on that key", async () => {
+		vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const organizationKey = 'projects/team/locations/l/keyRings/r/cryptoKeys/second';
 		const earlierKey = 'projects/team/locations/l/keyRings/r/cryptoKeys/first';
 		const update = { input, expectedVersion: 2, replaceSecrets: false };
@@ -232,10 +257,42 @@ describe('updateEntry', () => {
 		const kept = await harness(2, { storedKey: earlierKey, organizationKey });
 		await updateEntry(kept.services, ENTRY_ID, update);
 		expect(kept.updates[0]?.p_key_name).toBe(earlierKey);
+		expect(kept.queries).toEqual([
+			{ table: 'entries', column: 'id', value: ENTRY_ID },
+			{ table: 'organizations', column: 'id', value: ORG_ID }
+		]);
 
 		const replaced = await harness(2, { storedKey: FOREIGN_KEY, organizationKey });
 		await updateEntry(replaced.services, ENTRY_ID, update);
 		expect(replaced.updates[0]?.p_key_name).toBe(organizationKey);
+	});
+
+	it('keeps a former key of another project once that project is listed as trusted', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const formerKey = 'projects/former/locations/l/keyRings/r/cryptoKeys/board';
+		const { services, updates, queries } = await harness(2, {
+			storedKey: formerKey,
+			trustedProjects: ['p', 'former']
+		});
+
+		await updateEntry(services, ENTRY_ID, { input, expectedVersion: 2, replaceSecrets: false });
+
+		expect(updates[0]?.p_key_name).toBe(formerKey);
+		expect(queries).toEqual([]);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	it('answers "not found" when the entry was deleted while it was being saved', async () => {
+		const { services, updates } = await harness(2, { storedKey: FOREIGN_KEY, entryDeleted: true });
+		const attempt = updateEntry(services, ENTRY_ID, {
+			input,
+			expectedVersion: 2,
+			replaceSecrets: false
+		});
+
+		const failure = toFailure(await attempt.catch((error: unknown) => error));
+		expect(failure.code).toBe('not_found');
+		expect(updates).toEqual([]);
 	});
 
 	it('refuses to save over a change made after the form was opened', async () => {

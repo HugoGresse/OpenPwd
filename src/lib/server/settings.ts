@@ -3,10 +3,12 @@ import {
 	DEV_LOGIN_PASSWORD,
 	KMS_KEY_NAME,
 	KMS_MODE,
+	KMS_TRUSTED_PROJECTS,
 	LOCAL_KMS_KEY,
 	SUPABASE_PUBLISHABLE_KEY,
 	SUPABASE_URL
 } from '$app/env/private';
+import { trustedProjectsOf } from '../kms-projects';
 import { allowsLocalMode, type CipherSettings } from './crypto/resolve-cipher';
 
 export const cipherSettings: CipherSettings = {
@@ -15,6 +17,8 @@ export const cipherSettings: CipherSettings = {
 	defaultKeyName: KMS_KEY_NAME,
 	localKey: LOCAL_KMS_KEY
 };
+
+export const trustedKeyProjects = trustedProjectsOf(KMS_KEY_NAME, KMS_TRUSTED_PROJECTS);
 
 export const settings = {
 	supabaseUrl: SUPABASE_URL,

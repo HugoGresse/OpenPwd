@@ -49,6 +49,11 @@ const CIPHER_FAILURES: Record<CipherError['reason'], Failure> = {
 		message:
 			'The encryption key is missing or switched off. Ask an admin to check it in Google Cloud KMS.'
 	},
+	not_configured: {
+		status: 503,
+		code: 'not_configured',
+		message: 'No encryption key is set up for this organization. Ask an admin to set KMS_KEY_NAME.'
+	},
 	rejected: {
 		status: 500,
 		code: 'kms_rejected',

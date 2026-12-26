@@ -22,7 +22,8 @@ export interface EntryServices {
 	supabase: AppSupabaseClient;
 	/** A null key name means the deployment's default key. */
 	cipherFor: (keyName: string | null) => Promise<SecretCipher>;
-	defaultKeyName: string | undefined;
+	/** Google Cloud projects whose keys an entry of any organization may keep. */
+	trustedProjects: readonly string[];
 }
 
 const text = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
@@ -104,8 +105,9 @@ async function organizationKeyName(supabase: AppSupabaseClient, orgId: string) {
 		.from('organizations')
 		.select('kms_key_name')
 		.eq('id', orgId)
-		.single();
+		.maybeSingle();
 	if (error) throw error;
+	if (!data) throw new DomainError('not_found');
 	return data.kms_key_name;
 }
 
@@ -218,30 +220,38 @@ export async function loadSecretsForEdit(
 	return { note: opened.blob.note, fields: opened.blob.fields, version: opened.version };
 }
 
-const inSameProject = (keyName: string, trusted: string | null | undefined): boolean =>
-	Boolean(trusted) && projectOfKey(keyName) === projectOfKey(trusted ?? '');
-
 /**
- * The key an edited entry is encrypted with: its own, so that changing an organization's key only
- * applies to new entries. A member can record any key by calling the database directly, so one
- * from a project that is neither the deployment's nor the organization's is replaced: whoever
- * controls that project could read what is typed here.
+ * The key an edited entry is encrypted with: its own, so that changing a key setting applies to
+ * new entries only. A member can record any key by calling the database directly, so a key of a
+ * project that is neither trusted nor the one of the organization's key is replaced by the key in
+ * force: whoever controls that project could read what is typed here.
  */
 async function keyForRewriting(
 	services: EntryServices,
 	entryId: string,
 	storedKey: string | null
 ): Promise<string | null> {
-	if (storedKey === null || inSameProject(storedKey, services.defaultKeyName)) return storedKey;
+	if (storedKey === null) return null;
+	const project = projectOfKey(storedKey);
+	if (services.trustedProjects.includes(project)) return storedKey;
 
-	const { data, error } = await services.supabase
+	const { data: entry, error } = await services.supabase
 		.from('entries')
 		.select('org_id')
 		.eq('id', entryId)
-		.single();
+		.maybeSingle();
 	if (error) throw error;
-	const organizationKey = await organizationKeyName(services.supabase, data.org_id);
-	return inSameProject(storedKey, organizationKey) ? storedKey : organizationKey;
+	if (!entry) throw new DomainError('not_found');
+
+	const keyInForce = await organizationKeyName(services.supabase, entry.org_id);
+	if (keyInForce !== null && projectOfKey(keyInForce) === project) return storedKey;
+
+	console.warn('entry moved off a KMS key of an untrusted project', {
+		entryId,
+		from: storedKey,
+		to: keyInForce ?? 'default key'
+	});
+	return keyInForce;
 }
 
 export interface EntryUpdate {

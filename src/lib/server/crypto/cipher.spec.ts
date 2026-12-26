@@ -151,9 +151,9 @@ describe('resolveCipher', () => {
 		expect(await reasonOf(resolveCipher(google, withoutToken))).toBe('reauth_required');
 	});
 
-	it('fails when no key is configured anywhere', async () => {
+	it('says that no key is configured, instead of blaming the encryption service', async () => {
 		const settings = { ...google, defaultKeyName: undefined };
 
-		expect(await reasonOf(resolveCipher(settings, context))).toBe('unavailable');
+		expect(await reasonOf(resolveCipher(settings, context))).toBe('not_configured');
 	});
 });
